@@ -7,24 +7,30 @@ nota successiva di un brano vero: se sbagli la musica aspetta, se ti fermi aspet
 
 ## Come si gioca
 
-Apri **Suona** (`suona.html`), scegli un brano e scrivi il testo che compare sotto il pentagramma. Ogni lettera, e
-anche lo Spazio, è una nota. Sotto la lettera da premere vedi la mano e il dito da usare, dello stesso colore del
-tasto sulla tastiera disegnata.
+Apri **Suona** (`suona.html`). Al primo accesso una guida di tre schede spiega dove appoggiare le dita. Poi scegli
+un brano e scrivi il testo che scorre sotto il pentagramma: ogni carattere, Spazio compreso, è una nota. Ogni lettera
+ha il colore del dito che la deve premere, e sotto la lettera da premere vedi la mano con quel dito evidenziato.
 
-- **Brani**: sette, dal più facile (solo F, J, D, K e Spazio) a un pezzo elettronico che usa tutta la tastiera.
-  Inno alla gioia, Fra Martino, Brilla brilla e un estratto di Per Elisa sono di pubblico dominio; gli altri sono
-  melodie originali scritte per il gioco.
-- **Tempo**: ogni brano ha un tempo di riferimento in battiti al minuto (BPM). Puoi ascoltare l'esempio a 60, 80,
-  100 BPM, al tempo del brano o a un valore tuo da 40 a 200.
-- **Guida del ritmo**: facoltativa. Un segno sotto la lettera si riempie quando arriva il momento della nota
-  successiva, secondo le durate scritte. Non suona niente da solo e non ti penalizza se esiti.
-- **Frasi**: puoi suonare il brano intero o una frase sola, e rifarla quante volte vuoi.
-- **Giro mirato**: alla fine il gioco ti dice su quale lettera hai sbagliato di più e ti propone lo stesso brano con
-  parole piene di quella lettera.
+- **Brani**: dodici, dal livello 1 (solo F, J, D, K e Spazio) al 7 (cifre e tutta la tastiera). Ci sono estratti
+  brevi e versioni complete: Inno alla gioia, Per Elisa (prima parte), Fra Martino a canone, Brilla brilla, il
+  Minuetto in Sol di Petzold, più tre brani originali pop ed elettronici. I livelli 6 e 7 allenano maiuscole (con
+  Maiusc della mano opposta), punteggiatura, lettere accentate e cifre.
+- **Tastiera**: italiana o US International, si sceglie in alto. Su US gli accenti si scrivono con il tasto morto.
+- **Tempo**: parte dal tempo del brano. Puoi scendere al 75% o al 50%, oppure scegliere un valore da 40 a 200
+  battiti al minuto (BPM).
+- **Scorrimento**: lo spartito scorre verso una linea al tempo scelto e un cerchio si stringe sulla nota fino al
+  momento di premere. Se sei in ritardo, lo scorrimento ti aspetta.
+- **Ascolto**: prima di suonare puoi ascoltare il brano o una frase; la tastiera a schermo accende i tasti nel colore
+  del dito.
+- **Fine del giro**: precisione, tempo raggiunto rispetto al brano, lettera più difficile e il passo consigliato.
+  Prima la precisione, poi la velocità: sotto il 95% il gioco propone un ripasso sulla stessa melodia con parole piene
+  della lettera sbagliata, sopra propone di salire di tempo. I progressi restano nel tuo browser.
 
 Ci sono anche altre due prove: `index.html` è la prima versione, a lezioni (22 tappe, dalla fila di casa ai testi
 liberi), e `lab.html` è un laboratorio con tre modi di unire musica e scrittura. Aggiungendo `?prova=1`
 all'indirizzo si aprono tutte le lezioni e tutti i passi, senza salvare niente.
+
+Si può provare online su <https://dieci-dita.raulgatto.com>.
 
 ## Avviarlo
 
