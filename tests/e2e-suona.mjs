@@ -41,11 +41,24 @@ const FIXTURE_JS = `
     beatsPerBar: 4, pickup: 0, phrases: [mk('mail@casa', 0)] };
   window.DDSuona.SONGS = [...window.DDSuona.SONGS, long, itOnly, odd];
 })();`;
+// Pianista e testo: un brano con note lunghe su minuscola, maiuscola, accento e Spazio; testo di Fra Martino
+// (pubblico dominio, stesso allineamento del catalogo) solo se il catalogo non lo ha ancora.
+let fixtureModes = false;
+const MODES_JS = `
+(function () {
+  const S = window.DDSuona.SONGS;
+  S.push({ id: 'prova-lunghe', title: 'Prova note lunghe', composer: 'Test', style: 'pop', bpm: 100, level: 1, focus: 'note lunghe',
+    beatsPerBar: 4, pickup: 0, phrases: [{ text: 'fA k è j', notes: [[60, 1], [62, 2], [64, 1], [65, 2], [67, 1], [65, 2], [64, 1], [62, 2]].map(([midi, beats]) => ({ midi, beats })) }] });
+  const fm = S.find((g) => g.id === 'fra-martino');
+  const sung = (s) => ({ syllables: s.split(/[ |]/), text: s.split('|').join('') });
+  if (fm && !fm.lyrics) fm.lyrics = { lang: 'it', source: 'Testo tradizionale anonimo (prova)', note: '', phrases: [
+    sung("Fra' Mar|ti|no cam|pa|na|ro"), sung('dor|mi tu? dor|mi tu? Suo|na le cam|pa|ne,'), sung('suo|na le cam|pa|ne: Din! don! dan! din! don! dan!')] };
+})();`;
 const server = http.createServer((req, res) => {
   const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-  if (fixture && p === '/js/suona/songs.js') {
+  if ((fixture || fixtureModes) && p === '/js/suona/songs.js') {
     res.writeHead(200, { 'content-type': 'text/javascript' });
-    res.end(fs.readFileSync(path.join(ROOT, p), 'utf8') + FIXTURE_JS);
+    res.end(fs.readFileSync(path.join(ROOT, p), 'utf8') + (fixture ? FIXTURE_JS : '') + (fixtureModes ? MODES_JS : ''));
     served.push([p, 200]);
     return;
   }
@@ -97,6 +110,17 @@ const st = (page) => page.evaluate(() => { const r = DDSuonaApp.state.run; retur
 const notesLogged = (page) => page.evaluate(() => DDSuonaApp.piano.log.filter((e) => e.type === 'note').length);
 const shot = (page, n) => (shots ? page.screenshot({ path: `${shots}/${n}.png`, fullPage: true }) : null);
 const status = (page) => page.textContent('#status');
+/** Centri orizzontali: linea di battuta, foglio, mani e lettera da suonare (devono stare in colonna). */
+const align = (page) => page.evaluate(() => {
+  const cx = (el) => { const r = el.getBoundingClientRect(); return Math.round((r.left + r.width / 2) * 10) / 10; };
+  const cur = document.querySelector('#melody .col.current .ch');
+  return { hit: cx(document.querySelector('.hitline')), score: cx(document.getElementById('score')), picto: cx(document.getElementById('picto')), cur: cur ? cx(cur) : null };
+});
+async function assertAligned(page, what, { letter = true, tol = 3 } = {}) {
+  const a = await align(page);
+  const ok = Math.abs(a.hit - a.score) <= tol && Math.abs(a.hit - a.picto) <= tol && (!letter || (a.cur !== null && Math.abs(a.cur - a.hit) <= tol));
+  assert.ok(ok, `${what}: linea di battuta al centro, mani e lettera in colonna ${JSON.stringify(a)}`);
+}
 
 function writeWav(file, b64, sampleRate) {
   const pcm = Buffer.from(b64, 'base64');
@@ -159,6 +183,18 @@ function writeWav(file, b64, sampleRate) {
   assert.equal(geo.colored, 1, 'un solo dito colorato: quello della prossima lettera');
   assert.equal(await page.textContent('#finger'), '«f»: indice sinistro');
   await shot(page, 'suona-01-inizio');
+  await assertAligned(page, '1366 a riposo');
+  // distanze proporzionali alle durate scritte: nella frase 3 le crome stanno fitte, le semiminime larghe
+  const sp = await page.evaluate(() => {
+    const cols = [...document.querySelectorAll('#melody .col[data-phrase="2"]')];
+    const L = cols.map((c) => parseFloat(c.style.left)), W = cols.map((c) => c.querySelector('.dur').getBoundingClientRect().width);
+    return { gaps: L.slice(1).map((x, k) => x - L[k]), W };
+  });
+  const beats3 = [1, 1, 1, 1, 1, 0.5, 0.5, 1, 1, 1, 0.5, 0.5, 1, 1, 1, 1, 2];
+  const unit = sp.gaps[0];
+  sp.gaps.forEach((g, k) => assert.ok(Math.abs(g - beats3[k] * unit) < 1, `frase 3, nota ${k + 1}: distanza ${g} per ${beats3[k]} battiti (unità ${unit})`));
+  assert.ok(sp.gaps[5] >= 30, `anche le crome restano leggibili (${sp.gaps[5]}px)`);
+  assert.ok(Math.abs(sp.W[16] - sp.W[0] - unit) < 1.5 && sp.W[5] < sp.W[0], 'barrette lunghe quanto la nota: minima più lunga, croma più corta ' + JSON.stringify(sp.W));
 
   // ---- una nota immediata per carattere giusto, Spazio compreso; niente su errore e maiuscola ----
   let n0 = await notesLogged(page);
@@ -489,6 +525,7 @@ function writeWav(file, b64, sampleRate) {
   assert.equal(await page.getAttribute('#scope-all', 'aria-pressed'), 'false');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'catcher', 'si scrive subito');
   assert.equal(await page.textContent('#next-phrase'), 'Frase 4 da sola');
+  await assertAligned(page, 'frase 4 da sola');
   // anteprima della frase 4: le sue note, il segno segue la lettera che suona con il colore del dito
   const m4 = await page.evaluate(() => DDSuonaApp.piano.log.length);
   const fx4 = await page.evaluate(() => DDSuonaApp.state.fx.length);
@@ -503,6 +540,15 @@ function writeWav(file, b64, sampleRate) {
   assert.equal(pv4.kind, 'demo');
   assert.ok(pv4.hand, 'in anteprima la mano che suona è ingrandita');
   await sameLayout('in anteprima');
+  // in ascolto la linea resta al centro sopra le mani e la nota che suona le passa sotto
+  await assertAligned(page, 'in ascolto', { letter: false });
+  const sing = await page.evaluate(() => {
+    const col = DDSuonaApp.cue.parentNode, hit = document.querySelector('.hitline').getBoundingClientRect();
+    const r = col.querySelector('.ch').getBoundingClientRect(), next = col.nextElementSibling;
+    const gap = next ? parseFloat(next.style.left) - parseFloat(col.style.left) : 200;
+    return { d: r.left + r.width / 2 - (hit.left + hit.width / 2), gap };
+  });
+  assert.ok(sing.d <= 3 && sing.d >= -sing.gap - 3, 'in ascolto la nota che suona è sulla linea (o appena passata) ' + JSON.stringify(sing));
   await shot(page, 'suona-08-anteprima-frase4');
   // cambio frase durante l'ascolto: anteprima ferma, nessuna nota in calendario
   await page.click('#phrases li:nth-child(2) button');
@@ -669,6 +715,7 @@ function writeWav(file, b64, sampleRate) {
   const xs1 = await stripX(page);
   await page.waitForTimeout(500);
   assert.equal(await stripX(page), xs1, 'scorrimento spento: ferma tra un tasto e l\'altro');
+  await assertAligned(page, 'scorrimento spento');
   assert.equal(await page.evaluate(() => DDSuonaApp.ring.isConnected), false, 'scorrimento spento: niente cerchio');
   await page.click('#btn-scroll');
   assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter((k) => k !== 'dieciDita.suona.v1')), [], 'solo la chiave dei progressi di Suona');
@@ -959,7 +1006,7 @@ function writeWav(file, b64, sampleRate) {
   assert.equal(await saved(), null, 'niente scritto finché non si chiude la guida, si sceglie o si suona');
   assert.ok(await page.isVisible('#intro'), 'primo accesso: la guida');
   await page.click('#intro-skip');
-  assert.deepEqual(await saved(), { v: 1, pct: null, lastSong: null, layout: null, guide: true, scroll: true, songs: {} }, 'saltata la guida: si ricorda solo questo');
+  assert.deepEqual(await saved(), { v: 1, pct: null, lastSong: null, layout: null, guide: true, scroll: true, pianist: false, lyrics: false, songs: {} }, 'saltata la guida: si ricorda solo questo');
   await page.click('#btn-songs');
   assert.match(await page.textContent('#store-note'), /restano solo in questo browser/);
   assert.equal(await page.textContent('[data-song="passi"] .s-progress'), 'Non ancora suonato per intero');
@@ -977,7 +1024,7 @@ function writeWav(file, b64, sampleRate) {
   await page.waitForSelector('#results:not(.hidden)');
   assert.equal(await page.textContent('#res-record'), 'Primo giro completo di «Passi di casa».');
   let d = await saved();
-  assert.deepEqual(Object.keys(d).sort(), ['guide', 'lastSong', 'layout', 'pct', 'scroll', 'songs', 'v'], 'solo dati aggregati e preferenze');
+  assert.deepEqual(Object.keys(d).sort(), ['guide', 'lastSong', 'layout', 'lyrics', 'pct', 'pianist', 'scroll', 'songs', 'v'], 'solo dati aggregati e preferenze');
   assert.deepEqual([d.pct, d.lastSong, d.songs.passi.runs], [166.7, 'passi', 1], '120 su 72 = 166,7% del brano');
   const first = d.songs.passi;
   assert.ok(first.bestAccuracy < 100 && first.bestTempo >= 100 && first.bestTempo <= 140, JSON.stringify(first));
@@ -1009,7 +1056,7 @@ function writeWav(file, b64, sampleRate) {
   assert.equal((await saved()).songs.passi.runs, 2, 'annullato: progressi intatti');
   page.once('dialog', (dlg) => dlg.accept());
   await page.click('#btn-reset');
-  assert.deepEqual(await saved(), { v: 1, pct: null, lastSong: null, layout: null, guide: true, scroll: true, songs: {} }, 'azzerati: restano solo le preferenze');
+  assert.deepEqual(await saved(), { v: 1, pct: null, lastSong: null, layout: null, guide: true, scroll: true, pianist: false, lyrics: false, songs: {} }, 'azzerati: restano solo le preferenze');
   assert.equal(await page.textContent('[data-song="passi"] .s-progress'), 'Non ancora suonato per intero');
   assert.equal(await status(page), 'Progressi azzerati.');
   await page.keyboard.press('Escape');
@@ -1149,7 +1196,7 @@ function writeWav(file, b64, sampleRate) {
   await p5.click('#btn-songs');
   assert.match(await p5.textContent('#store-note'), /Non riesco a salvare/);
   assert.match(await p5.textContent('[data-song="passi"] .s-progress'), /2 giri/, 'giri non salvati ancora visibili');
-  assert.equal(await p5.evaluate((k) => localStorage.getItem(k), KEY), JSON.stringify({ v: 1, pct: 50, lastSong: null, layout: null, guide: true, scroll: true, songs: {} }), 'nello storage solo ciò che è riuscito');
+  assert.equal(await p5.evaluate((k) => localStorage.getItem(k), KEY), JSON.stringify({ v: 1, pct: 50, lastSong: null, layout: null, guide: true, scroll: true, pianist: false, lyrics: false, songs: {} }), 'nello storage solo ciò che è riuscito');
   await p5.keyboard.press('Escape');
   // lo spazio torna: il giro successivo salva anche i due rimasti in memoria
   await p5.evaluate(() => { window.__full = false; window.__noRemove = true; });
@@ -1307,6 +1354,7 @@ function writeWav(file, b64, sampleRate) {
   assert.ok(xr1 < xr, 'la striscia salta alla nota successiva');
   await page.waitForTimeout(300);
   assert.equal(await stripX(page), xr1, 'e non scorre');
+  await assertAligned(page, 'movimento ridotto');
   await page.waitForFunction(() => DDSuonaApp.cue.dataset.beat === 'now', null, { timeout: 2000 });
   assert.equal(await page.evaluate(() => DDSuonaApp.cue.getAnimations({ subtree: true }).length), 0);
   await shot(page, 'suona-11-ritmo-ridotto');
@@ -1778,6 +1826,7 @@ function writeWav(file, b64, sampleRate) {
   await shot(dsk.page, 'suona-41-scorrimento');
   await dsk.page.waitForTimeout(1200);
   await shot(dsk.page, 'suona-42-attesa');
+  await assertAligned(dsk.page, 'attesa dopo lo scorrimento');
   await setBpm(dsk.page, 100);
   await dsk.page.click('#btn-listen');
   await dsk.page.waitForTimeout(1900);
@@ -1787,6 +1836,241 @@ function writeWav(file, b64, sampleRate) {
   await dsk.page.close();
   fixture = false;
   console.log('guida, tastiera IT/US, maiuscole, tasti morti, brano lungo: ok');
+}
+
+// ====================== Ripetizioni automatiche, modalità pianista, testo della canzone ======================
+{
+  fixtureModes = true;
+  const { page, errors } = await open({ width: 1366, height: 768 });
+  const notes = () => page.evaluate(() => DDSuonaApp.piano.log.filter((e) => e.type === 'note').length);
+  const pick = async (id) => { await page.click('#btn-songs'); await page.click(`.song[data-song="${id}"]`); };
+  const typeTo = async (n) => { for (let k = 0; k < n; k++) await page.keyboard.type((await st(page)).expected); };
+  // ---- ripetizione automatica (pianista spento): tenere premuto non suona né sbaglia altro ----
+  assert.equal(await page.getAttribute('#btn-pianist', 'aria-pressed'), 'false', 'pianista spento di default');
+  let n0 = await notes();
+  await page.keyboard.down('f');
+  for (let k = 0; k < 4; k++) await page.keyboard.down('f');        // keydown con repeat = true
+  assert.deepEqual([await notes() - n0, (await st(page)).pos, (await st(page)).errors], [1, 1, 0], 'e.repeat ignorato');
+  // carattere ripetuto che arriva come input senza keydown nuovo mentre il tasto è giù: ignorato
+  await page.evaluate(() => { const c = document.getElementById('catcher'); c.value = 'f'; c.dispatchEvent(new InputEvent('input', { data: 'f', inputType: 'insertText' })); });
+  assert.deepEqual([await notes() - n0, (await st(page)).errors], [1, 0], 'input ripetuto ignorato');
+  await page.keyboard.up('f');
+  await page.keyboard.type('j');
+  assert.deepEqual([await notes() - n0, (await st(page)).pos], [2, 2], 'dopo il rilascio si suona normalmente');
+
+  // ---- modalità pianista: interruttore, spiegazione, preferenza ----
+  await pick('prova-lunghe');
+  await setBpm(page, 120);                         // minima = 1000 ms, tetto 1500 ms, tenuta valida da 750 ms
+  await page.click('#btn-pianist');
+  assert.equal(await page.getAttribute('#btn-pianist', 'aria-pressed'), 'true');
+  assert.equal(await page.textContent('#mode-note'), 'Per le note lunghe tieni premuto come al pianoforte. Quando scrivi davvero, premi e rilascia.');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('dieciDita.suona.v1')).pianist), true, 'preferenza ricordata');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'catcher', 'dopo l\'interruttore si scrive subito');
+  await page.keyboard.type('f');                   // nota corta: colpo e rilascio come sempre
+  assert.equal(await page.evaluate(() => DDSuonaApp.piano.log.filter((e) => e.type === 'note').at(-1).sustain), undefined);
+  // Maiusc + lettera, tenuta giusta (900 ms su 1000): suono tenuto, barretta piena oltre il 75%, rilascio morbido al keyup
+  await page.keyboard.down('Shift'); await page.keyboard.down('KeyA');
+  const lastNote = () => page.evaluate(() => { const e = DDSuonaApp.piano.log.filter((x) => x.type === 'note').at(-1); return { midi: e.midi, sustain: !!e.sustain, dur: +e.dur.toFixed(3) }; });
+  assert.deepEqual(await lastNote(), { midi: 62, sustain: true, dur: 1.5 }, 'Maiusc+A: nota tenuta, tetto = durata + 1 battito');
+  await page.waitForTimeout(900);
+  const fill = await page.evaluate(() => { const c = document.querySelector('#melody .col.holding'); return c && { cls: c.classList.contains('held-ok'), k: parseFloat(/scaleX\(([\d.]+)/.exec(c.querySelector('.dur-fill').style.transform)[1]) }; });
+  assert.ok(fill && fill.cls && fill.k >= 0.75, 'la barretta si riempie mentre tieni ' + JSON.stringify(fill));
+  await page.keyboard.up('KeyA'); await page.keyboard.up('Shift');
+  let holds = await page.evaluate(() => DDSuonaApp.state.holds.map((h) => h.kept));
+  assert.deepEqual(holds, [true]);
+  assert.equal(await page.evaluate(() => DDSuonaApp.piano.log.at(-1).type), 'release', 'keyup: rilascio della nota tenuta');
+  // keyup tardivo: K tenuta oltre il tetto (1500 ms): la nota si spegne da sola, la tenuta conta una volta
+  await page.keyboard.type(' ');
+  await page.keyboard.down('k');
+  await page.waitForTimeout(2000);               // tetto 1500 ms + coda di rilascio
+  assert.equal(await page.evaluate(() => DDSuonaApp.piano.pendingSources()), 0, 'al tetto la nota si spegne da sola');
+  await page.keyboard.up('k');
+  // «è» scritta senza tasto fisico tenuto e ultima «j» premuta e rilasciata subito: due note lunghe non tenute
+  await page.keyboard.type(' ');
+  await page.keyboard.type('è');
+  await page.keyboard.type(' j');
+  await page.waitForSelector('#results:not(.hidden)');
+  holds = await page.evaluate(() => DDSuonaApp.state.holds.map((h) => h.kept));
+  assert.deepEqual(holds, [true, true, false, false]);
+  const res = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#res-metrics div')].map((d) => [d.firstChild.textContent, d.lastChild.textContent])));
+  assert.equal(res['Note lunghe tenute'], '2 su 4');
+  assert.equal(res['Intonazione'], '100%', 'le tenute non toccano la precisione');
+  // cambio tasto durante la tenuta (corta), poi pausa durante la tenuta
+  await page.click('#btn-again');
+  await page.keyboard.type('f');
+  await page.keyboard.down('Shift'); await page.keyboard.down('KeyA');
+  await page.waitForTimeout(150);
+  await page.keyboard.up('Shift');
+  await page.keyboard.type(' ');                  // nuovo tasto giusto mentre A è giù: la tenuta finisce qui
+  assert.deepEqual(await page.evaluate(() => [DDSuonaApp.state.hold, DDSuonaApp.state.holds.map((h) => h.kept)]), [null, [false]], 'cambio tasto: tenuta corta chiusa');
+  await page.keyboard.up('KeyA');
+  assert.equal(await page.evaluate(() => DDSuonaApp.state.holds.length), 1, 'il keyup dopo il cambio non conta di nuovo');
+  await page.keyboard.down('k');
+  await page.waitForTimeout(120);
+  await page.keyboard.press('Escape');            // pausa con il tasto ancora giù: la nota si spegne
+  await page.waitForTimeout(200);
+  assert.deepEqual(await page.evaluate(() => [DDSuonaApp.state.hold, DDSuonaApp.piano.pendingSources(), DDSuonaApp.state.run.paused]), [null, 0, true], 'pausa: tenuta chiusa, audio spento');
+  await page.keyboard.up('k');
+  await page.click('#btn-resume');
+  // cambio brano tenendo l'ultima nota lunga: il giro vecchio si abbandona (niente risultati, ultimo brano = il nuovo)
+  await page.keyboard.type(' è ');
+  await page.keyboard.down('j');
+  assert.ok(await page.isHidden('#results'), 'ultima nota tenuta: i risultati aspettano il rilascio');
+  await pick('passi');
+  await page.keyboard.up('j');
+  await page.waitForTimeout(150);
+  const lastSong = () => page.evaluate(() => JSON.parse(localStorage.getItem('dieciDita.suona.v1')).lastSong);
+  assert.deepEqual([await page.isHidden('#results'), await lastSong(), await page.textContent('#piece-title')], [true, 'passi', 'Passi di casa'], 'cambio brano sull\'ultima tenuta');
+  // Ricomincia sull'ultima tenuta: si riparte da capo, senza risultati
+  await pick('prova-lunghe');
+  await setBpm(page, 120);
+  await page.keyboard.type('fA k è ');
+  await page.keyboard.down('j');
+  await page.click('#btn-restart');
+  await page.keyboard.up('j');
+  await page.waitForTimeout(150);
+  assert.deepEqual([await page.isHidden('#results'), (await st(page)).pos, await lastSong(), await page.evaluate(() => DDSuonaApp.state.holds.length)], [true, 0, 'prova-lunghe', 0], 'Ricomincia sull\'ultima tenuta');
+  // US International: «è» con tasto morto (Backquote) e poi E; si tiene il tasto della lettera
+  await page.click('.kb-layout [data-layout="us"]');
+  await page.click('#btn-restart');
+  await page.keyboard.type('f');
+  await page.keyboard.down('Shift'); await page.keyboard.press('KeyA'); await page.keyboard.up('Shift');
+  await page.keyboard.type(' k ');
+  const before = await page.evaluate(() => DDSuonaApp.state.holds.length);
+  await page.evaluate(() => {
+    const c = document.getElementById('catcher');
+    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Dead', code: 'Backquote', bubbles: true }));
+    c.dispatchEvent(new KeyboardEvent('keyup', { key: 'Dead', code: 'Backquote', bubbles: true }));
+    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'è', code: 'KeyE', bubbles: true }));
+    c.dispatchEvent(new CompositionEvent('compositionstart', { data: '' }));
+    c.dispatchEvent(new CompositionEvent('compositionend', { data: 'è' }));
+  });
+  assert.deepEqual(await page.evaluate(() => [DDSuonaApp.state.hold && DDSuonaApp.state.hold.code, DDSuonaApp.piano.log.filter((e) => e.type === 'note').at(-1).sustain]), ['KeyE', true], 'tasto morto: tiene la E');
+  // doppioni dopo la composizione con la E ancora giù: il primo è il doppione noto, il secondo arriva senza keydown nuovo
+  const n2 = await notes();
+  await page.evaluate(() => {
+    const c = document.getElementById('catcher');
+    for (let k = 0; k < 2; k++) { c.value = 'è'; c.dispatchEvent(new InputEvent('input', { data: 'è', inputType: 'insertText' })); }
+  });
+  assert.deepEqual([await notes() - n2, (await st(page)).errors, (await st(page)).expected], [0, 0, ' '], 'dopo la composizione nessun doppione passa');
+  await page.waitForTimeout(800);
+  await page.evaluate(() => document.getElementById('catcher').dispatchEvent(new KeyboardEvent('keyup', { key: 'è', code: 'KeyE', bubbles: true })));
+  assert.deepEqual(await page.evaluate((k) => DDSuonaApp.state.holds.slice(k).map((h) => h.kept), before), [true]);
+  await page.keyboard.type(' j');
+  await page.waitForSelector('#results:not(.hidden)');
+  await page.waitForTimeout(700);
+  assert.equal(await page.evaluate(() => DDSuonaApp.piano.pendingSources()), 0, 'nessun residuo audio a fine giro');
+  assert.equal(await page.evaluate(() => DDSuonaApp.piano.log.filter((e) => Object.getOwnPropertyDescriptor(e, 'voice')).length), 0, 'il registro non trattiene nodi audio');
+  await shot(page, 'suona-50-pianista');
+  await page.click('.kb-layout [data-layout="it"]');
+  await page.click('#btn-again');
+  await page.click('#btn-pianist');
+  assert.equal(await page.getAttribute('#btn-pianist', 'aria-pressed'), 'false');
+
+  // ---- testo della canzone ----
+  await pick('passi');
+  assert.equal(await page.getAttribute('#btn-lyrics', 'aria-disabled'), 'true', 'brano senza testo: interruttore spento');
+  await page.click('#btn-lyrics', { force: true });   // aria-disabled: si può toccare e dice il perché
+  assert.match(await page.textContent('#mode-note'), /non disponibile, brano strumentale/);
+  assert.equal(await page.getAttribute('#btn-lyrics', 'aria-pressed'), 'false');
+  await pick('fra-martino');
+  assert.equal(await page.getAttribute('#btn-lyrics', 'aria-disabled'), null);
+  await page.click('#btn-lyrics');
+  assert.equal(await page.getAttribute('#btn-lyrics', 'aria-pressed'), 'true');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('dieciDita.suona.v1')).lyrics), true);
+  // preferenza accesa su un brano senza testo: il pulsante non disponibile non cambia né preferenza né giro
+  await pick('passi');
+  await page.keyboard.type('fj');
+  await page.click('#btn-lyrics', { force: true });
+  await page.focus('#btn-lyrics'); await page.keyboard.press('Enter');
+  assert.deepEqual([(await st(page)).pos, await page.evaluate(() => JSON.parse(localStorage.getItem('dieciDita.suona.v1')).lyrics), await page.getAttribute('#btn-lyrics', 'aria-pressed')], [2, true, 'false'], 'pulsante non disponibile: nulla cambia');
+  assert.match(await page.textContent('#mode-note'), /non disponibile/);
+  await pick('fra-martino');
+  assert.equal(await page.evaluate(() => DDSuonaApp.state.run.lyrics), true, 'si torna al testo sul brano che lo ha');
+  const lyr = await page.evaluate(() => ({ first: DDSuonaApp.state.run.piece.phrases[0].text, cols: document.querySelectorAll('#melody .col').length, lyr: document.querySelectorAll('#melody .col.lyr').length,
+    credit: document.getElementById('lyrics-credit').textContent, colors: [...document.querySelectorAll('#melody .col.lyr .l')].slice(0, 4).map((l) => [l.textContent, l.dataset.finger]) }));
+  assert.equal(lyr.first, "Fra' Martino campanaro");
+  assert.ok(lyr.cols === lyr.lyr && lyr.cols === 32, 'una colonna per nota, la sillaba dentro ' + lyr.cols);
+  assert.match(lyr.credit, /^Testo di «/, 'fonte del testo nei crediti');
+  assert.deepEqual(lyr.colors.map((x) => x[1]), ['li', 'li', 'lp', 'rp'], 'ogni lettera col colore del suo dito (F con Maiusc: indice sinistro)');
+  await assertAligned(page, 'testo a riposo', { letter: false });
+  n0 = await notes();
+  const sounded = [];
+  for (const ch of "Fra' Ma") {
+    const before2 = await notes();
+    await page.keyboard.type(ch);
+    if (await notes() > before2) sounded.push(ch);
+  }
+  assert.deepEqual(sounded, ['F', 'M'], 'suona solo la prima lettera di ogni sillaba');
+  const logs = await page.evaluate(() => DDSuonaApp.state.follow.log.length);
+  await page.keyboard.type('x');                  // errore sulla «r» muta di «Mar»: non avanza, nessuna nota, nessuna scadenza nuova
+  assert.deepEqual([(await st(page)).errors, (await st(page)).expected, await notes() - n0, await page.evaluate(() => DDSuonaApp.state.follow.log.length)], [1, 'r', 2, logs]);
+  await page.keyboard.type('r');
+  assert.deepEqual([(await st(page)).expected, await notes() - n0], ['t', 2], 'la «r» giusta: in silenzio');
+  const cur = await page.evaluate(() => [...document.querySelectorAll('#melody .col.current .l')].map((l) => l.className.replace(/\s+/g, ' ')));
+  assert.deepEqual(cur, ['l attack now', 'l']);
+  await page.keyboard.type('t');
+  const curL = await page.evaluate(() => document.querySelector('#melody .col.current .l.now').textContent);
+  assert.equal(curL, 'i');
+  await shot(page, 'suona-51-testo');
+  // scorrimento spento: finita la sillaba muta la striscia passa alla prossima (la M sulla linea prima di premerla)
+  await page.click('#btn-scroll');
+  await page.click('#btn-restart');
+  await page.keyboard.type("Fra' ");
+  await page.waitForTimeout(600);
+  const mAt = await page.evaluate(() => {
+    const l = document.querySelector('#melody .col.current .l.attack').getBoundingClientRect(), h = document.querySelector('.hitline').getBoundingClientRect();
+    return Math.round(l.left + l.width / 2 - (h.left + h.width / 2));
+  });
+  assert.equal((await st(page)).expected, 'M');
+  assert.ok(Math.abs(mAt) <= 4, `scorrimento spento: la M è sulla linea prima di premerla (${mAt} px)`);
+  await page.click('#btn-scroll');
+  // ascolto: suona la melodia (una nota per sillaba), il segno passa di sillaba in sillaba
+  await page.click('#btn-restart');
+  const m0 = await page.evaluate(() => DDSuonaApp.piano.log.length);
+  await setBpm(page, 200);
+  await page.click('#btn-listen');
+  await page.waitForFunction(() => !DDSuonaApp.state.preview, null, { timeout: 30000 });
+  const heard = await page.evaluate((m) => DDSuonaApp.piano.log.slice(m).filter((e) => e.type === 'note').length, m0);
+  assert.equal(heard, 32, 'ascolto: le 32 note della melodia');
+  // giro intero, poi riepilogo coerente e ripasso che torna alle parole generate
+  await page.click('#btn-restart');
+  await page.keyboard.type(await page.evaluate(() => DDSuonaApp.state.run.piece.phrases.map((p) => p.text).join('')));
+  await page.waitForSelector('#results:not(.hidden)');
+  assert.match(await page.textContent('#res-title'), /testo della canzone/);
+  assert.ok(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('dieciDita.suona.v1')).songs).includes('fra-martino~testo')), 'record del testo a parte');
+  const card = await page.textContent('.song[data-song="fra-martino"] .s-progress');
+  assert.match(card, /^Note: non ancora suonato per intero · Testo: migliore 100% · .*1 giro/, 'scheda: il testo ha la sua riga, senza sommare ' + card);
+  await page.click('#btn-target');
+  assert.deepEqual(await page.evaluate(() => [DDSuonaApp.state.run.lyrics, document.querySelectorAll('#melody .col.lyr').length]), [false, 0], 'ripasso mirato: parole generate');
+  await page.click('#btn-lyrics');               // spento
+  await page.click('#btn-lyrics');               // riacceso: si torna al testo
+  assert.equal(await page.evaluate(() => DDSuonaApp.state.run.lyrics), true);
+  await page.click('#btn-lyrics');
+  assert.deepEqual(errors, []);
+  await page.close();
+  fixtureModes = false;
+  console.log('ripetizioni, pianista, testo della canzone: ok');
+}
+
+// ====================== 1920x1080: colonna allineata, tutto in vista, passaggio veloce ======================
+{
+  const { page, errors } = await open({ width: 1920, height: 1080 });
+  await assertAligned(page, '1920 a riposo');
+  const vis = await page.evaluate(() => ({ kb: document.getElementById('keyboard').getBoundingClientRect().bottom, vh: innerHeight }));
+  assert.ok(vis.kb <= vis.vh, '1920: tastiera in vista ' + JSON.stringify(vis));
+  await page.click('#btn-songs');
+  await page.click('.song[data-song="per-elisa"]');
+  // semicrome fitte ma leggibili, crome puntate tre volte più larghe; scorrimento che aspetta sulla nota
+  const g = await page.evaluate(() => { const L = [...document.querySelectorAll('#melody .col')].map((c) => parseFloat(c.style.left)); return L.slice(1, 10).map((x, k) => Math.round((x - L[k]) * 10) / 10); });
+  assert.ok(Math.abs(g[8] - 3 * g[0]) < 1 && g[0] >= 36, 'Per Elisa: semicroma leggibile, croma puntata = tre semicrome ' + JSON.stringify(g));
+  for (let k = 0; k < 4; k++) await page.keyboard.type((await st(page)).expected);
+  await page.waitForFunction(() => DDSuonaApp.state.follow.due, null, { timeout: 3000 });
+  await page.waitForTimeout(200);
+  await assertAligned(page, '1920 dopo lo scorrimento');
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log('1920: colonna allineata e passaggi veloci: ok');
 }
 
 await browser.close();

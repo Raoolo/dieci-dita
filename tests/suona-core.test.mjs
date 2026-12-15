@@ -394,7 +394,7 @@ test('progressi: chiave dieciDita.suona.v1, giri completi per brano, migliori ri
   assert.equal(p.song('passi').runs, 6);
   p.setPct(75); p.setLastSong('brilla');
   const saved = JSON.parse(st.getItem(S.STORE_KEY));
-  assert.deepEqual(Object.keys(saved).sort(), ['guide', 'lastSong', 'layout', 'pct', 'scroll', 'songs', 'v']);
+  assert.deepEqual(Object.keys(saved).sort(), ['guide', 'lastSong', 'layout', 'lyrics', 'pct', 'pianist', 'scroll', 'songs', 'v']);
   assert.deepEqual([saved.pct, saved.lastSong], [75, 'brilla']);
   // un'altra pagina rilegge gli stessi dati
   const again = new S.ProgressStore(st);
@@ -721,4 +721,104 @@ test('attese lunghe dello scorrimento: l\'intervallo non entra nel ritmo e si co
   assert.equal(q.waits, 0);
   q.input(q.expected);
   assert.equal(q.waits, 1);
+});
+
+test('striscia: distanza proporzionale alla durata, minimo leggibile, massimo per le note lunghe', () => {
+  const step = 60;
+  const elisa = S.catalog().find((s) => /elisa/i.test(s.id) && s.variant === 'estratto') || S.catalog().find((s) => /elisa/i.test(s.id));
+  const tl = S.timeline(elisa);
+  const L = S.stripLayout(tl, step, S.shortestBeats(elisa));
+  const gapOf = (b) => L.gaps[tl.findIndex((n) => n.beats === b)];
+  assert.ok(Math.abs(gapOf(0.25) - S.STRIP.MIN * step) < 1e-6, 'la semicroma è al minimo leggibile');
+  assert.ok(Math.abs(gapOf(0.75) / gapOf(0.25) - 3) < 1e-6, 'croma puntata = tre semicrome');
+  // dentro la frase la x avanza esattamente della distanza della nota
+  for (let j = 1; j < tl.length; j++) if (tl[j].i !== 0) assert.ok(Math.abs(L.xs[j] - L.xs[j - 1] - L.gaps[j - 1]) < 1e-6);
+  L.bars.forEach((b, j) => assert.ok(b < L.gaps[j] && b > 0, 'la barretta sta dentro la sua distanza'));
+  // brano con quarti e note lunghe: niente sotto il minimo, niente oltre il massimo
+  const minu = S.catalog().find((s) => /minuet/i.test(s.id));
+  const tm = S.timeline(minu);
+  const M = S.stripLayout(tm, step, S.shortestBeats(minu));
+  assert.ok(M.gaps.every((g) => g >= S.STRIP.MIN * step - 1e-6 && g <= S.STRIP.MAX * step + 1e-6));
+  const q = M.gaps[tm.findIndex((n) => n.beats === 1)], e = M.gaps[tm.findIndex((n) => n.beats === 0.5)];
+  assert.ok(Math.abs(q / e - 2) < 1e-6, 'semiminima = due crome');
+  assert.equal(M.gaps[tm.findIndex((n) => n.beats === 3)], S.STRIP.MAX * step, 'la minima puntata si ferma al massimo');
+  // il passo non scende mai sotto un battito = step (brani lenti restano ariosi)
+  const passi = S.catalog().find((s) => s.id === 'brilla');
+  assert.equal(S.stripLayout(S.timeline(passi), step, S.shortestBeats(passi)).unit, step);
+});
+
+// ---------- Modalità testo della canzone e modalità pianista ----------
+const SUNG = (str) => ({ syllables: str.split(/[ |]/), text: str.replace(/\|/g, '') });
+const lyricSong = () => ({
+  id: 'prova-canto', title: 'Prova', composer: 'Test', style: 'pop', bpm: 60, level: 1, focus: '', beatsPerBar: 4, pickup: 0,
+  phrases: [
+    { text: 'fjfj', notes: [{ midi: 60, beats: 1 }, { midi: 62, beats: 1 }, { midi: 64, beats: 1 }, { midi: 65, beats: 2 }] },
+    { text: 'jfj', notes: [{ midi: 67, beats: 0.5 }, { midi: 65, beats: 0.5 }, { midi: 64, beats: 2 }] },
+  ],
+  lyrics: { lang: 'it', source: 'test', note: '', phrases: [SUNG("Fra' Mar|ti|no,"), SUNG('dor|mi tu?')] },
+});
+
+test('testo: un pezzo per nota, la sillaba con punteggiatura e spazio che la seguono', () => {
+  const g = lyricSong();
+  assert.deepEqual(S.lyricChunks(g.lyrics.phrases[0], 4), ["Fra' ", 'Mar', 'ti', 'no,']);
+  assert.deepEqual(S.lyricChunks(g.lyrics.phrases[1], 3), ['dor', 'mi ', 'tu?']);
+  assert.equal(S.lyricChunks(g.lyrics.phrases[1], 4), null, 'sillabe e note devono essere tante quante');
+  assert.equal(S.lyricChunks({ syllables: ['dor', 'xx'], text: 'dormi' }, 2), null, 'sillaba che non c\'è');
+  assert.equal(S.lyricChunks({ syllables: ['dor', 'mi'], text: 'dormi tu' }, 2), null, 'testo avanzato');
+  assert.equal(S.lyricsProblem(g), '');
+  assert.equal(S.lyricsProblem({ ...g, lyrics: undefined }), 'brano strumentale');
+  assert.equal(S.lyricsProblem({ ...g, lyrics: undefined, lyricsWhy: 'testo non libero da diritti' }), 'testo non libero da diritti');
+  assert.match(S.lyricsProblem({ ...g, lyrics: { ...g.lyrics, phrases: [g.lyrics.phrases[0]] } }), /non allineato/);
+});
+
+test('testo: la prima lettera di ogni sillaba suona, le altre in silenzio ma giuste; errore non avanza', () => {
+  let t = 0;
+  const r = new S.SuonaRun({ song: lyricSong(), lyrics: true, now: () => t });
+  assert.equal(r.lyrics, true);
+  assert.equal(r.piece.phrases[0].text, "Fra' Martino,");
+  assert.equal(r.totalNotes, 7, 'le colonne restano le note');
+  const sounded = [];
+  const typed = "Fra' Martino,dormi tu?";
+  for (const ch of typed) {
+    if (ch === 'r' && r.expected === 'r' && !r.errors) { assert.equal(r.input('x').result, 'error'); assert.equal(r.expected, 'r', 'errore: non avanza'); }
+    t += 100;
+    const res = r.input(ch);
+    assert.equal(res.result, 'ok', `«${ch}»`);
+    if (res.note) sounded.push([ch, res.note.midi]);
+  }
+  assert.ok(r.done);
+  assert.deepEqual(sounded, [['F', 60], ['M', 62], ['t', 64], ['n', 65], ['d', 67], ['m', 65], ['t', 64]]);
+  assert.equal(r.onsets.length, 7, 'il ritmo si misura solo sugli attacchi');
+  const s = r.summary();
+  assert.equal(s.mode, 'testo');
+  assert.equal(s.errors, 1);
+  assert.equal(S.recordKey(s), 'prova-canto~testo', 'record separati dalla modalità normale');
+});
+
+test('testo: il ripasso mirato torna alle parole generate; senza testo la modalità non parte', () => {
+  const g = lyricSong();
+  const r = new S.SuonaRun({ song: g, lyrics: true, target: 'f', texts: ['fjfj', 'jfj'] });
+  assert.equal(r.lyrics, false);
+  assert.equal(r.expected, 'f');
+  assert.throws(() => new S.SuonaRun({ song: { ...g, lyrics: undefined }, lyrics: true }));
+});
+
+test('pianista: note lunghe dalla minima, tetto = durata + 1 battito, tenuta valida dal 75%', () => {
+  assert.equal(S.isLongNote(2), true);
+  assert.equal(S.isLongNote(1.5), false);
+  assert.equal(S.holdCap(2, 60), 3);
+  assert.equal(S.holdKept(1500, 2, 60), true);
+  assert.equal(S.holdKept(1400, 2, 60), false);
+});
+
+test('preferenze pianista e testo: spente di default, ricordate, conservate dall\'azzeramento', () => {
+  const mem = new Map();
+  const st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  const p = new S.ProgressStore(st);
+  assert.deepEqual([p.pianist, p.lyrics], [false, false]);
+  p.setPianist(true); p.setLyrics(true);
+  const q = new S.ProgressStore(st);
+  assert.deepEqual([q.pianist, q.lyrics], [true, true]);
+  q.reset();
+  assert.deepEqual([new S.ProgressStore(st).pianist, new S.ProgressStore(st).lyrics], [true, true]);
 });

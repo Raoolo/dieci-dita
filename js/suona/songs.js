@@ -13,6 +13,12 @@
  *   phrases      [{ text, notes: [{ midi, beats }] }]: un carattere del testo per nota, Spazio compreso.
  *                Caratteri ammessi: lettere (anche maiuscole), à è é ì ò ù, cifre, , . ; : ! ? ' - e lo Spazio
  *                (mai agli estremi della frase); al massimo 24 caratteri per frase e 40 frasi per brano.
+ *   lyrics       facoltativo, solo per testi veri di pubblico dominio (modalità «testo della canzone»):
+ *                { lang: 'it'|'en', title?, source (fonte citata, con URL), note, phrases: [{ syllables, text }] }.
+ *                Una frase di lyrics per ogni frase musicale, una sillaba per nota (syllables.length === notes.length).
+ *                text = le sillabe unite: senza spazio dentro la parola, uno Spazio tra le parole; maiuscole e
+ *                punteggiatura del testo originale. Ogni sillaba comincia con una lettera. Confini di parola e
+ *                posizioni delle sillabe: lyricSpans(frase). La frase musicale `text` resta quella della modalità normale.
  * Arrangiamenti propri: melodie di pubblico dominio (tradizionali, Beethoven, Petzold) trascritte a mano, brani originali.
  * Le pause del pezzo originale sono assorbite dalla nota che le precede (si suona una nota per tasto); le note legate
  * sono una nota sola.
@@ -30,6 +36,61 @@
     return { midi: N[n], beats: Number(b) };
   });
   const phrase = (text, notes) => ({ text, notes: seq(notes) });
+  /** "Fra' Mar|ti|no cam|pa|na|ro" -> { syllables, text }: '|' separa le sillabe di una parola, lo Spazio le parole. */
+  const sung = (s) => ({ syllables: s.split(/[ |]/), text: s.replace(/\|/g, '') });
+  /**
+   * Posizione di ogni sillaba nel testo della frase: [{ start, end, wordEnd }] (end esclusivo; wordEnd = ultima
+   * sillaba della parola, seguita da uno Spazio o dalla fine). null se sillabe e testo non combaciano.
+   */
+  function lyricSpans(lp) {
+    if (!lp || !Array.isArray(lp.syllables) || typeof lp.text !== 'string') return null;
+    const out = [];
+    let pos = 0;
+    for (const s of lp.syllables) {
+      if (!s || !lp.text.startsWith(s, pos)) return null;
+      const start = pos;
+      pos += s.length;
+      const wordEnd = pos === lp.text.length || lp.text[pos] === ' ';
+      out.push({ start, end: pos, wordEnd });
+      if (lp.text[pos] === ' ') pos++;
+    }
+    return pos === lp.text.length && !lp.text.endsWith(' ') ? out : null;
+  }
+
+  // ---------- Testi veri (pubblico dominio, fonti nel campo source) ----------
+  // Fra Martino: versione italiana anonima di «Frère Jacques». Sillabe per le due frasi del giro (14 + 18 note).
+  const FM_TEXT_A = "Fra' Mar|ti|no cam|pa|na|ro dor|mi tu? dor|mi tu?";
+  const FM_TEXT_B = 'Suo|na le cam|pa|ne, suo|na le cam|pa|ne: Din! don! dan! din! don! dan!';
+  const FM_LYRICS = {
+    lang: 'it',
+    source: "Testo tradizionale anonimo, dalla scheda Fra' Martino della Teca digitale del Club Alpino Italiano, «Patrimoni " +
+      "musicali della cultura alpina» (https://tecadigitale.cai.it/musica/ricerca_dettaglio.php?id=192194&tipo=partitura). " +
+      "Varianti nelle raccolte citate dalla scheda: Guido Gabrielli, «Canzoni della montagna», Trento 1937, «Din! dan! don!» " +
+      "(https://tecadigitale.cai.it/partiture/000014277_009.pdf); Carlo Pettinato, «Canti dell'Alpe», «Din, Don, Dan» " +
+      '(https://tecadigitale.cai.it/partiture/000078045_083.pdf). ' +
+      "Il titolo «Fra Martino campanaro» (non il testo integrale) è attestato nel 1930: L'Avvenire d'Italia, 7 ottobre 1930, p. 4 " +
+      '(https://manoscrittisbhu.comune.udine.it/uploads/PERIODICI/avvenire_d_italia/1930/avvenire_d_Italia_19301007.pdf).',
+    note: 'Versione italiana anonima e tradizionale di «Frère Jacques» (Francia, XVIII secolo), in raccolte a stampa da oltre ' +
+      "70 anni: pubblico dominio (opera anonima, l. 633/1941 art. 27; la data della variante esatta scelta qui non è " +
+      "documentata). Varianti diffuse: «Fra Martino» senza apostrofo, «suonan le " +
+      'campane», «din don dan» senza punti esclamativi. «Suo-na» si canta su due note.',
+  };
+  // Twinkle, Twinkle, Little Star (Jane Taylor): prima strofa come si canta, con i primi due versi ripetuti alla fine.
+  const TWINKLE_LYRICS = {
+    lang: 'en',
+    title: 'Twinkle, Twinkle, Little Star',
+    source: 'Jane Taylor (1783-1824), «The Star», in Rhymes for the Nursery, Londra 1806; testo da Wikisource ' +
+      '(https://en.wikisource.org/wiki/Rhymes_for_the_Nursery/The_Star), scansione della prima edizione su Wikimedia ' +
+      'Commons (https://upload.wikimedia.org/wikipedia/commons/8/82/Rhymes_for_the_nursery_%281806%29.pdf).',
+    note: "Autrice morta nel 1824: pubblico dominio. Nella poesia la strofa ha quattro versi; nel canto i primi due " +
+      'tornano alla fine (forma A B A della melodia). «Diamond» si canta su due note: dia-mond. Il testo italiano ' +
+      '«Brilla brilla la stellina» è escluso: traduzione recente senza autore né data certi.',
+    phrases: [
+      sung('Twin|kle, twin|kle, lit|tle star,'), sung('How I won|der what you are!'),
+      sung('Up a|bove the world so high,'), sung('Like a dia|mond in the sky.'),
+      sung('Twin|kle, twin|kle, lit|tle star,'), sung('How I won|der what you are!'),
+    ],
+  };
 
   // ---------- Pezzi di spartito che le versioni complete ripetono ----------
   // Fra Martino, un giro di 8 battute in due frasi: Do Re Mi Do ×2 | Mi Fa Sol ×2 (14 note), poi
@@ -92,6 +153,12 @@
         phrase('gigli gialli', 'E4:1 F4:1 G4:2 E4:1 F4:1 G4:2 G4:.5 A4:.5 G4:.5 F4:.5 E4:1 C4:1'),
         phrase('gialle dalie', 'G4:.5 A4:.5 G4:.5 F4:.5 E4:1 C4:1 C4:1 G3:1 C4:2 C4:1 G3:1 C4:2'),
       ],
+      // Testo vero: le frasi musicali qui sono 8 + 12 + 12 note, il testo si divide di conseguenza.
+      lyrics: Object.assign({}, FM_LYRICS, { phrases: [
+        sung("Fra' Mar|ti|no cam|pa|na|ro"),
+        sung('dor|mi tu? dor|mi tu? Suo|na le cam|pa|ne,'),
+        sung('suo|na le cam|pa|ne: Din! don! dan! din! don! dan!'),
+      ] }),
     },
     {
       // Brilla brilla (melodia francese tradizionale, XVIII secolo), in Do, sei frasi di due battute.
@@ -106,6 +173,7 @@
         phrase('di sera', 'C4:1 C4:1 G4:1 G4:1 A4:1 A4:1 G4:2'),
         phrase('sorridi', 'F4:1 F4:1 E4:1 E4:1 D4:1 D4:1 C4:2'),
       ],
+      lyrics: TWINKLE_LYRICS,
     },
     {
       // Fra Martino come canone: in coro ogni voce entra due battute dopo l'altra; qui una voce sola canta il giro
@@ -120,10 +188,14 @@
         phrase('il fornaio ora', FM_A), phrase('sforna le pagnotte', FM_B),
         phrase('il frate canta', FM_A), phrase('e lieto va a letto', FM_B),
       ],
+      // Testo vero: una voce del canone canta la strofa intera a ogni giro.
+      lyrics: Object.assign({}, FM_LYRICS, {
+        phrases: Array.from({ length: 10 }, (_, i) => sung(i % 2 ? FM_TEXT_B : FM_TEXT_A)),
+      }),
     },
     {
       // Brilla brilla completa: quattro strofe sulla forma A B A.
-      id: 'brilla-completa', title: 'Brilla brilla (completa)', composer: 'Tradizionale', style: 'classica',
+      id: 'brilla-completa', lyricsWhy: 'testo solo nella versione breve', title: 'Brilla brilla (completa)', composer: 'Tradizionale', style: 'classica',
       bpm: 88, level: 3, focus: 'Quattro strofe in minuscolo: frasi vere da scrivere senza fermarsi',
       variant: 'completa', beatsPerBar: 4, pickup: 0,
       phrases: [
@@ -195,7 +267,7 @@
     {
       // Inno alla gioia completo (Beethoven, Nona sinfonia): tema A A' | B A' | B A' con l'anticipo legato, due strofe
       // come nel finale (prima i violoncelli, poi le viole). Parole proprie, liberamente ispirate a Schiller.
-      id: 'ode-completa', title: 'Inno alla gioia (completo)', composer: 'Ludwig van Beethoven', style: 'classica',
+      id: 'ode-completa', lyricsWhy: 'testo originale in tedesco, non adatto alla tastiera', title: 'Inno alla gioia (completo)', composer: 'Ludwig van Beethoven', style: 'classica',
       bpm: 160, level: 6, focus: 'Maiuscole e punteggiatura: virgole, due punti, punto esclamativo',
       variant: 'completa', beatsPerBar: 4, pickup: 0,
       phrases: [
@@ -247,6 +319,6 @@
     },
   ];
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { SONGS };
-  root.DDSuona = Object.assign(root.DDSuona || {}, { SONGS });
+  if (typeof module !== 'undefined' && module.exports) module.exports = { SONGS, lyricSpans };
+  root.DDSuona = Object.assign(root.DDSuona || {}, { SONGS, lyricSpans });
 })(typeof globalThis !== 'undefined' ? globalThis : this);

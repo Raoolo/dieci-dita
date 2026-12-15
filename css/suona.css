@@ -54,7 +54,7 @@ body {
 .hidden { display: none !important; }
 button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--brass); outline-offset: 3px; border-radius: 8px; }
-.bar svg, .controls svg { stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.bar svg, .controls svg, .modes svg { stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 a { color: var(--brass); }
 
 /* ---------- Barra ---------- */
@@ -163,18 +163,28 @@ main { position: relative; }
 }
 /* striscia dello spartito: le note scorrono verso la linea di battuta (--hit), pentagramma fermo dietro */
 .score {
-  --step: 48px; --hit: 25%; --staff: 3.2rem; --cue-h: .62rem;
-  position: relative; overflow: hidden; height: calc(var(--staff) + var(--step) * .95 + var(--cue-h) + 1.3rem);
+  --step: 48px; --hit: 50%; --staff: 3.2rem; --cue-h: .62rem; --dur-h: 5px;
+  position: relative; overflow: hidden; height: calc(var(--staff) + var(--step) * .95 + var(--dur-h) + var(--cue-h) + 1.55rem);
   background: repeating-linear-gradient(180deg, transparent 0 calc(var(--staff) / 4 - 1px), #2a1b0514 calc(var(--staff) / 4 - 1px) calc(var(--staff) / 4)) 0 .3rem / 100% calc(var(--staff) + 1px) no-repeat;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 6%, #000 88%, transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0, #000 6%, #000 88%, transparent 100%);
+  /* linea di battuta al centro: a sinistra le note passate sfumano, a destra arrivano le prossime */
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #0003 12%, #0009 32%, #000 44%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #0003 12%, #0009 32%, #000 44%, #000 90%, transparent 100%);
 }
 .hitline { position: absolute; left: var(--hit); top: 0; bottom: .2rem; width: 2px; margin-left: -1px; background: linear-gradient(180deg, var(--brass-deep), #b98a3240); border-radius: 2px; }
 .melody { position: absolute; inset: 0; will-change: transform; }
 .col {
-  position: absolute; top: .5rem; width: calc(var(--step) * .9); transform: translateX(-50%);
-  display: grid; grid-template-rows: calc(var(--staff) + .3rem) auto; justify-items: center;
+  position: absolute; top: .62rem; width: calc(var(--step) * .9); transform: translateX(-50%);
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: calc(var(--staff) + .3rem) auto auto; justify-items: center;
 }
+/* durata della nota (stile piano roll): parte dal bordo sinistro della lettera e dura quanto la nota scritta */
+.col .dur {
+  grid-row: 3; justify-self: start; position: relative; margin: .12rem 0 0 calc(var(--step) * .22); width: var(--dw, 1rem); height: var(--dur-h);
+  border-radius: 999px; background: var(--fi, var(--ink)); opacity: .7; overflow: hidden;
+}
+.col.sp .dur { background: #c9bba0; opacity: 1; }
+.col.done .dur { background: var(--ink-done); opacity: .6; }
+.col.current .dur { opacity: 1; }
+.dur-fill { position: absolute; inset: 0; background: var(--brass); transform-origin: 0 50%; transform: scaleX(0); }
 .col.measure::before, .col.phrase-start::before {
   content: ""; position: absolute; left: calc(var(--step) * -.33); top: 0; height: var(--staff); width: 1px; background: #2a1b0533;
 }
@@ -426,8 +436,8 @@ body[data-state="done"] .instrument { opacity: .45; }
   .controls .ghost, .controls .primary { padding: .45rem .75rem; }
   .tempo-unit { display: none; }
   .instrument { margin-top: .5rem; }
-  .key { height: 42px; }
-  .cap { font-size: 1rem; padding-top: .15em; }
+  .key { height: 38px; }
+  .cap { font-size: .92rem; padding-top: .02em; }
   .credits { margin-top: .6rem; }
 }
 
@@ -560,3 +570,45 @@ body[data-state="done"] .instrument { opacity: .45; }
 .scope .ph-step { display: grid; place-items: center; min-width: 0; width: 2.2rem; height: 2.2rem; padding: 0; }
 .scope .ph-step:disabled { opacity: .35; cursor: default; }
 .ph-step svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- Interruttori: scorrimento a tempo, modalità pianista, testo della canzone ---------- */
+.modes { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .5rem; margin-top: .5rem; }
+.modes .toggle { padding: .38rem .7rem; font-size: .92rem; }
+.modes .toggle svg { width: 17px; height: 17px; }
+.modes .toggle[aria-disabled="true"] { opacity: .5; cursor: not-allowed; border-style: dashed; }
+.mode-note { margin: 0 0 0 .3rem; flex: 1 1 16rem; color: var(--muted); font-size: .88rem; line-height: 1.3; }
+.mode-note:empty { display: none; }
+.lyrics-credit { font-size: .8rem; }
+
+/* modalità pianista: le note lunghe hanno la barretta spessa, che si riempie mentre tieni premuto */
+.score.pianist .col.longnote .dur { height: calc(var(--dur-h) + 3px); margin-top: .08rem; opacity: 1; box-shadow: 0 0 0 1px #241a2555; }
+.col.holding .dur-fill, .col.held-ok .dur-fill { background: var(--fi, var(--brass)); filter: brightness(1.35) saturate(1.2); }
+.col.holding .dur { box-shadow: 0 0 0 2px var(--ink); }
+.col.held-ok .dur { box-shadow: 0 0 0 1px var(--ink); }
+
+/* testo della canzone: la sillaba intera parte dalla linea, la prima lettera (quella che suona) sulla linea */
+.col.lyr { width: calc(var(--chars) * var(--step) * .36 + var(--step) * .1); transform: translateX(calc(var(--step) * -.2)); justify-items: start; }
+.col.lyr .head, .col.lyr > .ring { left: calc(var(--step) * .2); }
+.col.lyr .dur { margin-left: 0; }
+.col.lyr .ch { white-space: pre; padding: 0; }
+.col.lyr .l { position: relative; display: inline-block; color: var(--ink-soft); font-weight: 400; }
+.col.lyr .l.attack { font-weight: 600; }
+.col.lyr .l[data-finger="lp"], .col.lyr .l[data-finger="rp"] { color: var(--fi-p); }
+.col.lyr .l[data-finger="lr"], .col.lyr .l[data-finger="rr"] { color: var(--fi-r); }
+.col.lyr .l[data-finger="lm"], .col.lyr .l[data-finger="rm"] { color: var(--fi-m); }
+.col.lyr .l[data-finger="li"] { color: var(--fi-li); }
+.col.lyr .l[data-finger="ri"] { color: var(--fi-ri); }
+.col.lyr .l.sp { color: #b9aa8e; font-size: .6em; }
+.col.lyr .l.ok, .col.done .l { color: var(--ink-done); }
+.col.lyr .l.now { font-weight: 700; text-decoration: underline 3px; text-underline-offset: .12em; }
+.col.lyr .l > .cue { margin-top: calc(var(--dur-h) + .45rem); }
+@media (min-width: 721px) and (max-height: 880px) {
+  .modes { margin-top: .35rem; gap: .3rem .4rem; }
+  .modes .toggle { padding: .22rem .55rem; font-size: .85rem; }
+  .mode-note { font-size: .8rem; }
+}
+@media (max-width: 720px) {
+  .modes { order: 5; }
+  .modes .toggle { padding: .3rem .5rem; font-size: .82rem; }
+  .mode-note { flex-basis: 100%; margin: 0; }
+}

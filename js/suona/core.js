@@ -142,6 +142,8 @@
       id: 'ode', title: sc.title, composer: sc.composer, style: 'classica', bpm: 160, level: 2,
       focus: 'Fila di casa con E, R, I, O e M: parole vere su una melodia che conosci',
       beatsPerBar: 4, pickup: 0,
+      // testo di Schiller non incluso (scelta del catalogo): il perché si mostra sull'interruttore del testo
+      lyricsWhy: 'testo originale in tedesco, non adatto alla tastiera',
       phrases: sc.phrases.map((notes, i) => ({ text: BASE_TEXTS[i], notes: notes.map((n) => ({ midi: n.midi, beats: n.beats })) })),
     };
   })();
@@ -177,8 +179,57 @@
   function songById(id) { return catalog().find((s) => s.id === id) || null; }
   const meterOf = (song) => ({ beatsPerBar: song.beatsPerBar || 4, pickup: song.pickup || 0 });
 
-  /** Brano pronto da suonare: testi (anche mirati) agganciati alle note, un carattere per nota. */
-  function buildPiece(texts, song = ODE_SONG) {
+  // ---------- Testo della canzone ----------
+  /**
+   * Pezzi di testo di una frase cantata, uno per nota: la sillaba con quello che la segue fino alla sillaba dopo
+   * (punteggiatura e lo Spazio tra le parole). La prima lettera di ogni pezzo suona la nota, le altre si scrivono in
+   * silenzio. null se sillabe e testo non combaciano (sillaba mancante, testo avanzato, numero di note diverso).
+   */
+  function lyricChunks(lp, nNotes) {
+    if (!lp || typeof lp.text !== 'string' || !Array.isArray(lp.syllables) || lp.syllables.length !== nNotes) return null;
+    const starts = [];
+    let pos = 0;
+    for (const syl of lp.syllables) {
+      if (typeof syl !== 'string' || !syl) return null;
+      const at = lp.text.indexOf(syl, pos);
+      if (at < 0 || (starts.length && lp.text.slice(pos, at).trim().replace(/[^\p{L}\p{N}]/gu, '') !== '')) return null;
+      if (!starts.length && at !== 0) return null;
+      starts.push(at);
+      pos = at + syl.length;
+    }
+    if (lp.text.slice(pos).replace(/[^\p{L}\p{N}]/gu, '') !== '') return null;
+    return starts.map((a, i) => lp.text.slice(a, i + 1 < starts.length ? starts[i + 1] : lp.text.length));
+  }
+  /** Perché la modalità testo non c'è per questo brano ('' = c'è). */
+  function lyricsProblem(song) {
+    const L = song && song.lyrics;
+    if (!L) return song && typeof song.lyricsWhy === 'string' ? song.lyricsWhy : 'brano strumentale';
+    if (!Array.isArray(L.phrases) || L.phrases.length !== song.phrases.length) return 'testo non allineato alle frasi';
+    for (let k = 0; k < song.phrases.length; k++) if (!lyricChunks(L.phrases[k], song.phrases[k].notes.length)) return `testo non allineato alla frase ${k + 1}`;
+    return '';
+  }
+  const hasLyrics = (song) => !lyricsProblem(song);
+  /** Testi da scrivere in modalità testo, una frase cantata per frase musicale. */
+  const lyricTexts = (song) => song.lyrics.phrases.map((p) => p.text);
+
+  /**
+   * Brano pronto da suonare: testi (anche mirati) agganciati alle note, un carattere per nota.
+   * lyrics = true: si scrive il testo della canzone, ogni nota ha il suo pezzo (`chars`) e suona alla prima lettera.
+   */
+  function buildPiece(texts, song = ODE_SONG, { lyrics = false } = {}) {
+    if (lyrics) {
+      if (lyricsProblem(song)) throw new Error(`${song.id}: ${lyricsProblem(song)}`);
+      let start = 0;
+      const phrases = song.phrases.map((p, i) => {
+        const lp = song.lyrics.phrases[i];
+        const chunks = lyricChunks(lp, p.notes.length);
+        const ph = { text: lp.text, start, notes: p.notes.map((n, j) => ({ midi: n.midi, beats: n.beats, ch: Array.from(chunks[j])[0], chars: Array.from(chunks[j]) })) };
+        start += p.notes.reduce((a, n) => a + n.beats, 0);
+        return ph;
+      });
+      const { id, title, composer, style, bpm, level, focus } = song;
+      return { id, title, composer, style, bpm, level, focus, ...meterOf(song), phrases, lyrics: true };
+    }
     const tx = texts || song.phrases.map((p) => p.text);
     let start = 0;                   // battiti dall'inizio del brano: la frase sa dove cade nella battuta
     const phrases = song.phrases.map((p, i) => {
@@ -231,10 +282,35 @@
     const out = [];
     let beat = 0;
     for (let k = first; k <= last; k++) {
-      piece.phrases[k].notes.forEach((n, i) => { out.push({ phrase: k, i, beat, beats: n.beats, ch: n.ch, midi: n.midi }); beat += n.beats; });
+      piece.phrases[k].notes.forEach((n, i) => { const e = { phrase: k, i, beat, beats: n.beats, ch: n.ch, midi: n.midi }; if (n.chars) e.chars = n.chars; out.push(e); beat += n.beats; });
     }
     return out;
   }
+  /**
+   * Striscia dello spartito in pixel: la distanza tra due lettere è proporzionale alla durata scritta della nota
+   * (passaggio veloce = fitto, lento = largo). L'unità per battito si allarga quanto serve perché la nota più corta
+   * del brano (`shortest`) resti leggibile (minimo `MIN` passi), le note lunghe si fermano a `MAX` passi; tra due
+   * frasi c'è un respiro in più. `bars` = lunghezza della barretta sotto ogni lettera (durata, stile piano roll).
+   */
+  const STRIP = { MIN: 0.62, MAX: 3.2, PHRASE: 0.45, PAD: 0.16 };
+  function stripLayout(tl, step, shortest = Math.min(...tl.map((n) => n.beats)), minW = null) {
+    const unit = Math.max(step, (STRIP.MIN * step) / (shortest > 0 && Number.isFinite(shortest) ? shortest : 1));
+    const lo = STRIP.MIN * step, hi = STRIP.MAX * step;
+    let x = 0;
+    const xs = [], gaps = [], bars = [];
+    tl.forEach((n, j) => {
+      if (j > 0 && n.i === 0) x += step * STRIP.PHRASE;
+      // minW[j]: spazio minimo per scrivere la sillaba (testo della canzone); vince anche sul tetto delle note lunghe
+      const w = minW && minW[j] > lo ? minW[j] : lo;
+      const g = Math.max(w, Math.min(Math.max(hi, w), n.beats * unit));
+      xs.push(x); gaps.push(g); bars.push(Math.max(3, g - step * STRIP.PAD));
+      x += g;
+    });
+    return { xs, gaps, bars, end: x, unit };
+  }
+  /** Nota più corta di un brano, in battiti: decide la scala della striscia (uguale per il brano intero e le frasi). */
+  const shortestBeats = (piece) => Math.min(...piece.phrases.flatMap((p) => p.notes.map((n) => n.beats)));
+
   /**
    * Scorrimento in attesa: dopo il tasto giusto della nota k (all'istante `at`, ms) la posizione corre al tempo scelto
    * verso l'inizio della nota successiva e lì si ferma finché non arriva il tasto giusto (mai note automatiche).
@@ -314,12 +390,22 @@
     return Math.round(Math.max(0.3, Math.min(0.8, v)) * 1000) / 1000;
   }
 
+  // ---------- Modalità pianista ----------
+  /** Note da tenere premute in modalità pianista: dalla minima (2 battiti) in su. */
+  const HOLD_BEATS = 2;
+  const isLongNote = (beats) => beats >= HOLD_BEATS - 1e-9;
+  /** Tetto della tenuta in secondi: durata scritta + 1 battito, poi la nota si spegne comunque. */
+  const holdCap = (beats, bpm) => ((beats + 1) * 60) / bpm;
+  /** Tenuta riuscita: almeno il 75% della durata scritta. */
+  const holdKept = (heldMs, beats, bpm) => heldMs >= 0.75 * (beats * 60000) / bpm - 1e-6;
+
   // ---------- Sessione ----------
   class SuonaRun {
-    constructor({ song = ODE_SONG, texts = null, now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()), target = null, only = null } = {}) {
-      texts = texts || song.phrases.map((p) => p.text);
+    constructor({ song = ODE_SONG, texts = null, now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()), target = null, only = null, lyrics = false } = {}) {
+      this.lyrics = !!lyrics && !texts && !target;      // il ripasso mirato torna sempre alle parole generate
+      texts = this.lyrics ? lyricTexts(song) : texts || song.phrases.map((p) => p.text);
       this.song = song;
-      this.piece = buildPiece(texts, song);
+      this.piece = buildPiece(texts, song, { lyrics: this.lyrics });
       if (only !== null && !(Number.isInteger(only) && only >= 0 && only < this.piece.phrases.length)) throw new Error(`frase ${only} inesistente`);
       this.texts = texts;
       this.target = target;          // lettera del giro mirato, se c'è
@@ -329,6 +415,7 @@
       this.now = now;
       this.phraseIndex = this.first;
       this.pos = 0;
+      this.sub = 0;                  // modalità testo: lettera dentro il pezzo della nota (0 = quella che suona)
       this.errors = 0;
       this.keystrokes = 0;
       this.keyErrors = {};
@@ -345,7 +432,9 @@
       this._gap = true;              // il prossimo intervallo non conta (inizio, pausa, ascolto, errore)
     }
     get phrase() { return this.piece.phrases[this.phraseIndex]; }
-    get expected() { return this.done ? null : this.phrase.notes[this.pos].ch; }
+    get expected() { if (this.done) return null; const n = this.phrase.notes[this.pos]; return n.chars ? n.chars[this.sub] : n.ch; }
+    /** Il prossimo tasto giusto fa suonare una nota (false sulle lettere silenziose del testo). */
+    get attack() { return !this.done && this.sub === 0; }
     /** Posizione nella fila di note del giro (0 = prima nota del giro). */
     get index() { return this.playedNotes; }
     get note() { return this.done ? null : this.phrase.notes[this.pos]; }
@@ -381,11 +470,24 @@
         this.keyErrors[exp] = (this.keyErrors[exp] || 0) + 1;
         return { result: 'error', expected: exp };
       }
-      const note = { ...this.note, vel: expression(this.phrase.notes, this.pos, { ...this.piece, start: this.phrase.start }) };
+      this.letterSeen[exp] = (this.letterSeen[exp] || 0) + 1;
+      const cur = this.note;
+      if (cur.chars && this.sub > 0) {
+        // lettera silenziosa del testo: va scritta giusta, non suona e non ha scadenza (il ritmo resta sugli attacchi)
+        this.sub++;
+        if (this.sub < cur.chars.length) return { result: 'ok', char: exp, note: null, silent: true, phraseDone: false, done: false };
+        return this._advance(exp, null);
+      }
+      const note = { ...cur, vel: expression(this.phrase.notes, this.pos, { ...this.piece, start: this.phrase.start }) };
+      delete note.chars;
       this.onsets.push({ t: this.now(), beats: note.beats, gap: this._gap });
       if (this._waitPending) { this.waits++; this._waitPending = false; }
       this._gap = false;
-      this.letterSeen[exp] = (this.letterSeen[exp] || 0) + 1;
+      if (cur.chars && cur.chars.length > 1) { this.sub = 1; return { result: 'ok', char: exp, note, phraseDone: false, done: false }; }
+      return this._advance(exp, note);
+    }
+    _advance(exp, note) {
+      this.sub = 0;
       this.pos++;
       let phraseDone = false;
       if (this.pos >= this.phrase.notes.length) {
@@ -393,7 +495,7 @@
         if (this.phraseIndex === this.last) this._sync(() => { this.done = true; });
         else { this.phraseIndex++; this.pos = 0; }
       }
-      return { result: 'ok', char: exp, note, phraseDone, done: this.done };
+      return { result: 'ok', char: exp, note, silent: !note, phraseDone, done: this.done };
     }
 
     /** Riepilogo; bpm = tempo scelto, solo per riferimento (il ritmo si misura dai tempi veri delle note). */
@@ -404,7 +506,7 @@
         accuracy: this.keystrokes ? Math.round((ok / this.keystrokes) * 1000) / 10 : 100,
         errors: this.errors, keyErrors: { ...this.keyErrors }, activeMs: this.activeMs(),
         notes: this.totalNotes, target: this.target, texts: this.texts, only: this.only,
-        worst: worstLetter(this.keyErrors), waits: this.waits,
+        worst: worstLetter(this.keyErrors), waits: this.waits, mode: this.lyrics ? 'testo' : null,
       };
     }
   }
@@ -506,7 +608,9 @@
   }
 
   /** Ambito di un giro: brano e frase (o brano intero). I confronti valgono solo dentro lo stesso ambito. */
-  const scopeKey = (s) => `${s.song || 'ode'}/${s.only === null || s.only === undefined ? 'brano' : `frase-${s.only + 1}`}`;
+  const scopeKey = (s) => `${s.song || 'ode'}${s.mode ? '~' + s.mode : ''}/${s.only === null || s.only === undefined ? 'brano' : `frase-${s.only + 1}`}`;
+  /** Chiave dei record: il testo della canzone ha record suoi (più lettere che note, non si confronta con le parole). */
+  const recordKey = (s) => (s.mode === 'testo' ? `${s.song}~testo` : s.song);
   function previousOfScope(history, s) {
     const k = scopeKey(s);
     for (let i = history.length - 1; i >= 0; i--) if (scopeKey(history[i]) === k) return history[i];
@@ -577,7 +681,7 @@
     return { bestAccuracy: acc, bestTempo: tempo, runs, last: validDay(o.last) ? o.last : null };
   }
   function cleanProgress(d) {
-    const out = { v: 1, pct: null, lastSong: null, layout: null, guide: false, scroll: true, songs: {} };
+    const out = { v: 1, pct: null, lastSong: null, layout: null, guide: false, scroll: true, pianist: false, lyrics: false, songs: {} };
     if (!d || typeof d !== 'object' || Array.isArray(d) || d.v !== 1) return out;
     out.pct = clampPct(num(d.pct, PCT_MIN, PCT_MAX));
     out.lastSong = typeof d.lastSong === 'string' && d.lastSong ? d.lastSong : null;
@@ -591,6 +695,8 @@
     out.layout = LAYOUT_IDS.includes(d.layout) ? d.layout : null;
     out.guide = d.guide === true;
     out.scroll = d.scroll !== false;
+    out.pianist = d.pianist === true;
+    out.lyrics = d.lyrics === true;
     if (d.songs && typeof d.songs === 'object' && !Array.isArray(d.songs)) {
       for (const [id, e] of Object.entries(d.songs)) { const c = cleanEntry(e); if (id && c.runs) out.songs[id] = c; }
     }
@@ -640,6 +746,8 @@
     get layout() { return this.data.layout; }
     get guideSeen() { return this.data.guide; }
     get scroll() { return this.data.scroll; }
+    get pianist() { return this.data.pianist; }
+    get lyrics() { return this.data.lyrics; }
     song(id) { return this.data.songs[id] ? { ...this.data.songs[id] } : null; }
     /** Applica una modifica ai dati appena riletti (più quelle in coda) e prova a scrivere tutto. */
     _change(op) {
@@ -660,6 +768,8 @@
     setLayout(id) { if (LAYOUT_IDS.includes(id)) this._change((d) => { d.layout = id; }); }
     setGuideSeen() { this._change((d) => { d.guide = true; }); }
     setScroll(on) { this._change((d) => { d.scroll = !!on; }); }
+    setPianist(on) { this._change((d) => { d.pianist = !!on; }); }
+    setLyrics(on) { this._change((d) => { d.lyrics = !!on; }); }
     setLastSong(id) { this._change((d) => { d.lastSong = id; }); }
     /**
      * Registra un giro. Brano e tempo attivi (in percentuale del brano) si ricordano sempre (anche dopo un azzeramento); come giro del brano
@@ -671,7 +781,8 @@
         d.lastSong = s.song;
         if (pct !== null) d.pct = clampPct(pct);
         if (s.only !== null && s.only !== undefined) return null;
-        const prev = cleanEntry(d.songs[s.song]);
+        const key = recordKey(s);
+        const prev = cleanEntry(d.songs[key]);
         const e = { ...prev, runs: prev.runs + 1, last: validDay(day) ? day : null };
         const records = { accuracy: false, tempo: false };
         if (e.bestAccuracy === null || s.accuracy > e.bestAccuracy) {
@@ -683,19 +794,19 @@
           records.tempo = prev.bestTempo !== null;
           e.bestTempo = r.bpm;
         }
-        d.songs[s.song] = e;
+        d.songs[key] = e;
         return { prev, entry: { ...e }, first: prev.runs === 0, records };
       });
       if (out) out.saved = this.saved;     // l'esito del salvataggio accompagna il giro
       return out;
     }
     /**
-     * Azzera progressi, tempo scelto e ultimo brano. Le preferenze (tastiera, guida vista, scorrimento) restano.
+     * Azzera progressi, tempo scelto e ultimo brano. Le preferenze (tastiera, guida vista, scorrimento, pianista, testo) restano.
      * true solo se i progressi sono davvero spariti dallo storage (o non c'era storage).
      */
     reset() {
-      const keep = { layout: this.data.layout, guide: this.data.guide, scroll: this.data.scroll };
-      const prefs = keep.layout !== null || keep.guide || !keep.scroll;
+      const keep = { layout: this.data.layout, guide: this.data.guide, scroll: this.data.scroll, pianist: this.data.pianist, lyrics: this.data.lyrics };
+      const prefs = keep.layout !== null || keep.guide || !keep.scroll || keep.pianist || keep.lyrics;
       const fresh = { ...cleanProgress(null), ...keep };
       if (this.storage) {
         try {
@@ -733,7 +844,8 @@
     cueAfter, scopeKey, previousOfScope, score, catalog, songById, schedulePiece, lettersOf, rhythmStats, advice, ODE_SONG,
     barPos, rhythmMeasurable, reviewLetters, RHYTHM_MAX, STORE_KEY, ProgressStore, validDay, buildPiece, schedule, compose, targetedTexts,
     SuonaRun, worstLetter, compareText, fmtPct, fmtTime, noteName,
-    PCT_PRESETS, PCT_MIN, PCT_MAX, clampPct, bpmForPct, pctOf, fmtPctTempo, timeline, followAt, songProblem,
+    PCT_PRESETS, PCT_MIN, PCT_MAX, clampPct, bpmForPct, pctOf, fmtPctTempo, timeline, STRIP, stripLayout, shortestBeats, followAt,
+    lyricChunks, lyricsProblem, hasLyrics, lyricTexts, HOLD_BEATS, isLongNote, holdCap, holdKept, recordKey, songProblem,
     LAYOUT_IDS, LAYOUT_NAMES, maxLevel, strokesFor, fingerFor, availability, availabilityText, reviewLetterOf, nextSong,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

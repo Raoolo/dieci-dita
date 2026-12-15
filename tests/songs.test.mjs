@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { SONGS } = require('../js/suona/songs.js');
+const { SONGS, lyricSpans } = require('../js/suona/songs.js');
 const core = require('../js/suona/core.js');   // per l'Inno alla gioia breve, che sta in core.js
 
 const STYLES = ['classica', 'pop', 'elettronica'];
@@ -226,6 +226,74 @@ test('inizio e fine: melodie riconoscibili, chiusura sulla tonica', () => {
   assert.equal(notesOf(byId['fra-martino']).at(-1).midi, 60);
   // Brilla brilla: la seconda frase scende a gradi fino al Do
   assert.deepEqual(byId.brilla.phrases[1].notes.map((n) => n.midi), [65, 65, 64, 64, 62, 62, 60]);
+});
+
+// Testi veri (modalità «testo della canzone»): solo dove c'è un testo di pubblico dominio con fonte.
+const LYRIC_SONGS = { 'fra-martino': 'it', 'fra-martino-canone': 'it', brilla: 'en' };
+
+test('testi veri: brani attesi, lingua, fonte citata', () => {
+  const withLyrics = SONGS.filter((s) => s.lyrics).map((s) => s.id).sort();
+  assert.deepEqual(withLyrics, Object.keys(LYRIC_SONGS).sort());
+  for (const s of SONGS.filter((x) => x.lyrics)) {
+    const L = s.lyrics;
+    assert.equal(L.lang, LYRIC_SONGS[s.id], s.id);
+    assert.ok(['it', 'en', 'de'].includes(L.lang), s.id);
+    assert.ok(typeof L.source === 'string' && L.source.length > 30 && /https:\/\//.test(L.source), `${s.id}: fonte`);
+    assert.ok(typeof L.note === 'string' && /pubblico dominio/.test(L.note), `${s.id}: nota sui diritti`);
+    assert.ok(L.title === undefined || (typeof L.title === 'string' && L.title.length > 0), s.id);
+  }
+  assert.match(byId.brilla.lyrics.source, /Jane Taylor.*1806/);
+  assert.match(byId.brilla.lyrics.phrases[0].text, /^Twinkle, twinkle, little star,$/);
+  assert.equal(byId['fra-martino'].lyrics.phrases[0].text, "Fra' Martino campanaro");
+});
+
+test('testi veri: strofe sillabate fissate, il canone ripete cinque volte la strofa', () => {
+  const flat = (s) => s.lyrics.phrases.flatMap((p) => p.syllables);
+  const FM = ['Fra\'', 'Mar', 'ti', 'no', 'cam', 'pa', 'na', 'ro', 'dor', 'mi', 'tu?', 'dor', 'mi', 'tu?',
+    'Suo', 'na', 'le', 'cam', 'pa', 'ne,', 'suo', 'na', 'le', 'cam', 'pa', 'ne:', 'Din!', 'don!', 'dan!', 'din!', 'don!', 'dan!'];
+  const TW = ['Twin', 'kle,', 'twin', 'kle,', 'lit', 'tle', 'star,', 'How', 'I', 'won', 'der', 'what', 'you', 'are!',
+    'Up', 'a', 'bove', 'the', 'world', 'so', 'high,', 'Like', 'a', 'dia', 'mond', 'in', 'the', 'sky.'];
+  assert.deepEqual(flat(byId['fra-martino']), FM);
+  assert.deepEqual(flat(byId['fra-martino-canone']), Array(5).fill(FM).flat());
+  assert.deepEqual(flat(byId.brilla), [...TW, ...TW.slice(0, 14)]);
+});
+
+test('testi veri: una sillaba per nota, sillabe unite = testo, caratteri scrivibili', () => {
+  for (const s of SONGS.filter((x) => x.lyrics)) {
+    const lp = s.lyrics.phrases;
+    assert.equal(lp.length, s.phrases.length, `${s.id}: una frase di testo per frase musicale`);
+    lp.forEach((p, i) => {
+      const where = `${s.id} frase ${i + 1}: «${p.text}»`;
+      assert.equal(p.syllables.length, s.phrases[i].notes.length, where);
+      for (const syl of p.syllables) {
+        assert.match(syl, /^\p{L}/u, `${where}: sillaba «${syl}» senza lettera iniziale`);
+        assert.ok(!/\s/.test(syl), `${where}: spazio dentro «${syl}»`);
+      }
+      assert.ok(!/^ | $|  /.test(p.text), where);
+      const spans = lyricSpans(p);
+      assert.ok(spans, `${where}: sillabe e testo non combaciano`);
+      // ricostruzione: le sillabe della stessa parola unite, uno Spazio tra le parole
+      const rebuilt = p.syllables.map((syl, k) => syl + (spans[k].wordEnd && k < spans.length - 1 ? ' ' : '')).join('');
+      assert.equal(rebuilt, p.text, where);
+      assert.equal(spans.at(-1).wordEnd, true, where);
+      const layouts = s.layout === 'it' ? ['it'] : ['it', 'us'];
+      for (const lay of layouts) {
+        for (const c of new Set(p.text)) assert.ok(core.strokesFor(lay, c), `${where}: «${c}» non si scrive su ${lay}`);
+      }
+    });
+  }
+});
+
+test('lyricSpans: confini di parola e testi che non combaciano', () => {
+  const spans = lyricSpans({ syllables: ['Twin', 'kle,', 'lit', 'tle'], text: 'Twinkle, little' });
+  assert.deepEqual(spans, [
+    { start: 0, end: 4, wordEnd: false }, { start: 4, end: 8, wordEnd: true },
+    { start: 9, end: 12, wordEnd: false }, { start: 12, end: 15, wordEnd: true },
+  ]);
+  assert.equal(lyricSpans({ syllables: ['Twin', 'kle'], text: 'Twinkle star' }), null, 'testo avanzato');
+  assert.equal(lyricSpans({ syllables: ['Twin', 'kel'], text: 'Twinkle' }), null, 'sillaba diversa');
+  assert.equal(lyricSpans({ syllables: ['a', 'b'], text: 'a  b' }), null, 'doppio spazio');
+  assert.equal(lyricSpans(null), null);
 });
 
 test('percorso didattico: lettere che si aggiungono, livelli crescenti, alfabeto completo', () => {

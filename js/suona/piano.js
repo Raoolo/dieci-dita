@@ -96,7 +96,7 @@
      * Suona una nota. when: istante sul clock del contesto (default: subito). dur: durata scritta in secondi.
      * Restituisce l'evento registrato. Il campione mancante non toglie la nota dal registro (status dice cosa manca).
      */
-    play(midi, { when = null, vel = 0.55, dur = 0.8 } = {}) {
+    play(midi, { when = null, vel = 0.55, dur = 0.8, sustain = false } = {}) {
       const s = nearestSample(midi);
       // pianoforte incompleto = muto ovunque (anteprima e digitazione), mai una nota sì e una no
       const buf = this.status === 'ready' ? this.buffers[s.name] : null;
@@ -108,6 +108,7 @@
       while (live.length >= VOICES) this._damp(live.shift(), t, 0.03);
       const rate = Math.pow(2, (midi - s.midi) / 12);
       const ev = { type: 'note', midi, when: t, vel, dur, sample: s.name, rate, muted: this.muted, silent: !buf };
+      if (sustain) ev.sustain = true;
       this.log.push(ev);
       if (!buf) return ev;
       const src = this.ctx.createBufferSource();
@@ -118,7 +119,8 @@
       g.gain.setValueAtTime(0, t);
       g.gain.linearRampToValueAtTime(peak, t + ATTACK);
       g.gain.setTargetAtTime(peak * 0.55, t + ATTACK, 0.6);   // il suono del piano cala da solo
-      const hold = Math.max(0.12, dur * 0.92);
+      // modalità pianista: il suono resta finché il tasto è giù (release), `dur` è solo il tetto
+      const hold = sustain ? Math.max(0.12, dur) : Math.max(0.12, dur * 0.92);
       g.gain.setTargetAtTime(0.0001, t + hold, RELEASE / 4);
       src.connect(g).connect(this.out);
       src.start(t);
@@ -127,9 +129,22 @@
       // ogni sorgente resta nel registro finché non è davvero finita: così stop e pausa raggiungono anche le future
       const v = { src, gain: g, midi, start: t, end };
       this.voices.push(v);
-      src.onended = () => { const i = this.voices.indexOf(v); if (i >= 0) this.voices.splice(i, 1); try { g.disconnect(); } catch (e) { /* già staccato */ } };
+      src.onended = () => { if (sustain) delete ev.voice; const i = this.voices.indexOf(v); if (i >= 0) this.voices.splice(i, 1); try { g.disconnect(); } catch (e) { /* già staccato */ } };
       ev.peak = peak;
+      // solo le note tenute (modalità pianista) sanno la loro voce, e solo finché suona: il registro non trattiene nodi audio
+      if (sustain) Object.defineProperty(ev, 'voice', { value: v, configurable: true });
       return ev;
+    }
+
+    /** Tasto rilasciato (modalità pianista): la nota tenuta si spegne con un rilascio morbido. */
+    release(ev, len = RELEASE) {
+      const v = ev && ev.voice;
+      if (!v || v.damped || v.cancelled) return false;
+      const t = this.now;
+      if (v.end <= t) return false;
+      this._damp(v, t, len);
+      this.log.push({ type: 'release', midi: v.midi, when: t });
+      return true;
     }
 
     /** Spegne tutto in fretta (stop, pausa, interruzione dell'anteprima), comprese le note in calendario. */
