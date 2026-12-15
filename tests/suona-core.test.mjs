@@ -1,0 +1,536 @@
+// Test del nucleo della prova "Suona" (spartito, testi, sessione, frase mirata). Uso: node --test tests/suona-core.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const music = require('../js/music.js');
+const S = require('../js/suona/core.js');
+
+test('spartito: le 62 note di DD.music.TUNES ode, frasi 15/15/17/15, Do4 = 60', () => {
+  const ode = music.TUNES.find((t) => t.id === 'ode');
+  const sc = S.score();
+  assert.deepEqual(sc.phrases.map((p) => p.length), [15, 15, 17, 15]);
+  assert.deepEqual(sc.phrases.flat().map((n) => n.midi), ode.notes.map((s) => 60 + s));
+  assert.equal(sc.phrases[0][0].midi, 64, 'si apre con Mi4');
+  assert.equal(S.RHYTHM.length, 62);
+  // ogni frase dura 16 battiti (quattro battute di 4/4)
+  assert.deepEqual(sc.phrases.map((p) => p.reduce((s, n) => s + n.beats, 0)), [16, 16, 16, 16]);
+  // durate vere: Mi puntato + croma e minima in chiusura delle frasi 1, 2, 4; crome Mi-Fa nella frase 3
+  for (const k of [0, 1, 3]) assert.deepEqual(sc.phrases[k].slice(-3).map((n) => n.beats), [1.5, 0.5, 2]);
+  assert.deepEqual(sc.phrases[2].map((n) => n.beats), [1, 1, 1, 1, 1, 0.5, 0.5, 1, 1, 1, 0.5, 0.5, 1, 1, 1, 1, 2]);
+  assert.deepEqual([5, 6, 10, 11].map((i) => sc.phrases[2][i].midi), [64, 65, 64, 65], 'le crome sono Mi-Fa');
+});
+
+test('testi: lunghezza esatta delle note, niente spazi ai bordi, prima frase da fj sui due Mi', () => {
+  const piece = S.buildPiece();
+  piece.phrases.forEach((p, i) => {
+    assert.equal(p.text.length, S.PHRASE_SIZES[i]);
+    assert.equal(p.text, p.text.trim());
+    assert.ok(!/  /.test(p.text));
+  });
+  assert.ok(piece.phrases[0].text.startsWith('fj '));
+  assert.deepEqual(piece.phrases[0].notes.slice(0, 2).map((n) => n.midi), [64, 64]);
+  // parole vere: tutte tranne "fj" stanno nel vocabolario
+  for (const w of piece.phrases.flatMap((p) => p.text.split(' ')).filter((w) => w !== 'fj')) assert.ok(S.WORDS.includes(w), w);
+  assert.throws(() => S.buildPiece(['troppo corta', 'x', 'y', 'z']));
+});
+
+test('sessione: una nota per carattere giusto (Spazio compreso), niente su errore, maiuscola o pausa', () => {
+  let t = 0;
+  const r = new S.SuonaRun({ now: () => t });
+  const notes = [];
+  const feed = (ch) => { const res = r.input(ch); if (res.result === 'ok') notes.push(res.note); return res; };
+  assert.equal(feed('k').result, 'error');
+  assert.equal(feed('F').result, 'caps');
+  assert.equal(r.pos, 0);
+  feed('f'); feed('j'); feed(' ');
+  assert.deepEqual(notes.map((n) => [n.ch, n.midi]), [['f', 64], ['j', 64], [' ', 65]], 'lo spazio suona il Fa');
+  r.pause(); t += 5000;
+  assert.equal(feed('l').result, 'ignored');
+  r.resume();
+  assert.equal(r.errors, 1);
+  assert.deepEqual(r.keyErrors, { f: 1 });
+  // fino in fondo: 62 note esatte
+  while (!r.done) feed(r.expected);
+  assert.equal(notes.length, 62);
+  assert.deepEqual(notes.map((n) => n.midi), S.score().phrases.flat().map((n) => n.midi));
+  assert.equal(feed('a').result, 'ignored');
+  assert.equal(r.playedNotes, 62, 'a fine giro tutte le 62 note');
+  assert.equal(r.activeMs(), 0, 'tempo fermo in pausa (orologio finto immobile fuori dalla pausa)');
+});
+
+test('anteprima: stesse note a 60/80/100 BPM, tempi scalati', () => {
+  const p = S.buildPiece().phrases[2];
+  const at = Object.fromEntries(S.BPM_CHOICES.map((b) => [b, S.schedule(p, b)]));
+  for (const b of S.BPM_CHOICES) {
+    assert.deepEqual(at[b].map((e) => e.midi), p.notes.map((n) => n.midi));
+    const total = at[b].at(-1).t + at[b].at(-1).dur;
+    assert.ok(Math.abs(total - 16 * 60 / b) < 1e-9, `16 battiti a ${b}`);
+  }
+  at[100].forEach((e, i) => assert.ok(Math.abs(e.t * 100 - at[60][i].t * 60) < 1e-9));
+});
+
+test('frase mirata: stessa melodia, lunghezze esatte, molte volte la lettera, parole vere', () => {
+  for (const ch of 'flaserdiom') {
+    const texts = S.targetedTexts(ch);
+    const piece = S.buildPiece(texts);           // lancia se le lunghezze non tornano
+    assert.ok(texts[0].startsWith('fj '));
+    const joined = texts.join(' ');
+    const n = Array.from(joined).filter((c) => c === ch).length;
+    assert.ok(n >= 6, `«${ch}» ${n} volte in ${JSON.stringify(texts)}`);
+    for (const w of joined.split(' ').filter((w) => w !== 'fj')) assert.ok(S.WORDS.includes(w), w);
+    assert.equal(piece.phrases.length, 4);
+  }
+  const jt = S.targetedTexts('j');
+  assert.ok(Array.from(jt.join('')).filter((c) => c === 'j').length >= 4);
+});
+
+test('lettera più sbagliata e confronto tra giri', () => {
+  assert.deepEqual(S.worstLetter({ ' ': 9, r: 3, e: 3, d: 1 }), { ch: 'e', n: 3 });
+  assert.equal(S.worstLetter({ ' ': 2 }), null);
+  const prev = { accuracy: 90.5, keyErrors: { r: 4 } };
+  const cur = { accuracy: 97, keyErrors: { r: 1 }, target: 'r' };
+  assert.equal(S.compareText(prev, cur), 'Sulla «r»: 4 stonature prima, 1 stonatura adesso. Intonazione dal 90,5% al 97%.');
+});
+
+test('tempo: preset 60/80/100 e tempo di Beethoven (minima = 80, quindi 160 a semiminima), valori liberi limitati', () => {
+  assert.deepEqual(S.BPM_PRESETS.map((p) => p.bpm), [60, 80, 100, 160]);
+  assert.equal(S.BEETHOVEN_BPM, 160);
+  assert.equal(S.clampBpm(72), 72);
+  assert.equal(S.clampBpm(72.6), 73);
+  assert.equal(S.clampBpm(10), S.BPM_MIN);
+  assert.equal(S.clampBpm(999), S.BPM_MAX);
+  assert.equal(S.clampBpm('abc'), null);
+  assert.ok(S.BPM_MIN <= 40 && S.BPM_MAX >= 200);
+  // a 160 la frase con le crome dura 6 secondi (16 battiti), la croma 187,5 ms
+  const p3 = S.buildPiece().phrases[2];
+  const ev = S.schedule(p3, 160);
+  assert.ok(Math.abs(ev.at(-1).t + ev.at(-1).dur - 6) < 1e-9);
+  assert.ok(Math.abs(ev[6].t - ev[5].t - 0.1875) < 1e-9);
+});
+
+test('guida del ritmo: la prossima nota cade dopo la durata scritta di quella appena suonata, dal tasto vero', () => {
+  const p3 = S.buildPiece().phrases[2];
+  // dopo la quinta nota (semiminima) a 160: 375 ms; dopo la croma: 187,5 ms; dopo la minima finale a 60: 2 s
+  assert.equal(S.cueAfter(1000, 1, 160).due, 1375);
+  assert.equal(S.cueAfter(1000, p3.notes[5].beats, 160).due, 1187.5);
+  assert.deepEqual(S.cueAfter(500, 2, 60), { from: 500, due: 2500, ms: 2000 });
+  // si riallinea: chi esita riparte dal suo tasto, non da una griglia
+  const late = S.cueAfter(9000, 1, 80);
+  assert.equal(late.due - late.from, 750);
+});
+
+test('frase singola: si suona solo quella frase, anche la 4 senza fare le altre; riepilogo con l\'ambito', () => {
+  let t = 0;
+  const r = new S.SuonaRun({ now: () => t, only: 3 });
+  assert.equal(r.phraseIndex, 3);
+  assert.equal(r.expected, 'f');
+  assert.equal(r.totalNotes, 15);
+  const notes = [];
+  while (!r.done) { const res = r.input(r.expected); notes.push(res.note.midi); t += 100; }
+  assert.deepEqual(notes, S.score().phrases[3].map((n) => n.midi));
+  assert.equal(r.playedNotes, 15);
+  const s = r.summary();
+  assert.equal(s.only, 3);
+  assert.equal(s.notes, 15);
+  assert.equal(S.scopeKey(s), 'ode/frase-4');
+  assert.equal(S.scopeKey(new S.SuonaRun().summary()), 'ode/brano');
+  assert.throws(() => new S.SuonaRun({ only: 4 }));
+});
+
+test('confronto solo tra giri dello stesso ambito: una frase non si confronta con il brano intero', () => {
+  const hist = [
+    { song: 'ode', only: null, accuracy: 90, keyErrors: { r: 3 } },
+    { song: 'ode', only: 1, accuracy: 80, keyErrors: { e: 2 } },
+    { song: 'ode', only: null, accuracy: 95, keyErrors: { r: 1 } },
+  ];
+  assert.equal(S.previousOfScope(hist, { song: 'ode', only: 1 }), hist[1]);
+  assert.equal(S.previousOfScope(hist, { song: 'ode', only: null }), hist[2]);
+  assert.equal(S.previousOfScope(hist, { song: 'ode', only: 2 }), null);
+  assert.equal(S.previousOfScope(hist, { song: 'brilla', only: null }), null);
+});
+
+test('tempo suonato: l\'ascolto non conta, né prima né dopo il primo tasto', () => {
+  let t = 0;
+  const r = new S.SuonaRun({ now: () => t });
+  r.hold(true); t += 30000; r.hold(false);       // ascolto prima di cominciare
+  r.input('f'); t += 1000; r.input('j');
+  r.hold(true); t += 24000;                       // ascolto a metà
+  assert.equal(r.activeMs(), 1000);
+  r.input(' ');                                   // scrivere chiude l'ascolto
+  t += 500;
+  assert.equal(r.activeMs(), 1500);
+  assert.equal(r.held, false);
+});
+
+// ---------- Catalogo (js/suona/songs.js, caricato prima di core.js come nella pagina) ----------
+const { SONGS } = require('../js/suona/songs.js');
+const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
+
+test('catalogo: Inno alla gioia per primo e invariato, poi tutti i brani extra, ognuno costruibile', () => {
+  const cat = S.catalog();
+  assert.equal(cat[0].id, 'ode');
+  assert.deepEqual(cat.slice(1).map((s) => s.id), SONGS.map((s) => s.id));
+  assert.equal(S.songById('ode'), cat[0]);
+  assert.equal(S.songById('nessuno'), null);
+  const ode = cat[0];
+  assert.deepEqual(ode.phrases.map((p) => p.text), S.BASE_TEXTS);
+  assert.deepEqual(ode.phrases.flatMap((p) => p.notes.map((n) => [n.midi, n.beats])), S.score().phrases.flat().map((n) => [n.midi, n.beats]));
+  assert.equal(ode.bpm, S.BEETHOVEN_BPM);
+  assert.deepEqual(S.buildPiece(), S.buildPiece(S.BASE_TEXTS, ode), 'buildPiece senza argomenti = Inno alla gioia');
+  for (const song of cat) {
+    const piece = S.buildPiece(undefined, song);
+    assert.equal(piece.id, song.id);
+    assert.equal(piece.phrases.length, song.phrases.length);
+    piece.phrases.forEach((p, i) => p.notes.forEach((n, j) => assert.equal(n.ch, song.phrases[i].text[j])));
+    assert.ok(Number.isInteger(song.level) && song.level >= 1 && song.level <= 5);
+    assert.ok(['classica', 'pop', 'elettronica'].includes(song.style));
+    assert.ok(song.focus.length > 10);
+  }
+});
+
+test('ogni brano si suona per intero e per frase, una nota per carattere giusto, con le altezze dello spartito', () => {
+  for (const song of S.catalog()) {
+    let t = 0;
+    const r = new S.SuonaRun({ song, now: () => t });
+    const midi = [];
+    while (!r.done) { const res = r.input(r.expected); midi.push(res.note.midi); t += 250; }
+    assert.deepEqual(midi, song.phrases.flatMap((p) => p.notes.map((n) => n.midi)), song.id);
+    assert.equal(r.summary().song, song.id);
+    song.phrases.forEach((p, k) => {
+      const one = new S.SuonaRun({ song, only: k });
+      const got = [];
+      while (!one.done) got.push(one.input(one.expected).note.midi);
+      assert.deepEqual(got, p.notes.map((n) => n.midi), `${song.id} frase ${k + 1}`);
+    });
+  }
+});
+
+test('fraseggio: battuta e levare del brano (Per Elisa in 3/8 con levare), intensità sempre tra 0,3 e 0,8', () => {
+  const ode = S.buildPiece();
+  // Inno alla gioia invariato con i parametri di battuta di default
+  ode.phrases.forEach((p) => p.notes.forEach((n, i) => assert.equal(S.expression(p.notes, i, { beatsPerBar: 4, pickup: 0 }), S.expression(p.notes, i))));
+  for (const song of S.catalog()) {
+    const piece = S.buildPiece(undefined, song);
+    for (const p of piece.phrases) p.notes.forEach((n, i) => { const v = S.expression(p.notes, i, piece); assert.ok(v >= 0.3 && v <= 0.8, `${song.id} ${v}`); });
+  }
+  const pe = S.buildPiece(undefined, S.songById('per-elisa'));
+  const p0 = pe.phrases[0].notes;
+  // levare di mezzo quarto: la terza nota (dopo 0,5) cade sul primo tempo della battuta, più forte della seconda
+  assert.ok(S.expression(p0, 2, pe) > S.expression(p0, 1, pe));
+});
+
+test('anteprima del brano intero: le frasi una dopo l\'altra, al tempo scelto, da una frase qualsiasi', () => {
+  for (const song of S.catalog()) {
+    const piece = S.buildPiece(undefined, song);
+    const ev = S.schedulePiece(piece, 120);
+    const beats = piece.phrases.flatMap((p) => p.notes.map((n) => n.beats));
+    assert.equal(ev.length, beats.length);
+    let t = 0;
+    ev.forEach((e, i) => { assert.ok(near(e.t, t), `${song.id} nota ${i}`); t += beats[i] * 0.5; });
+    assert.deepEqual([...new Set(ev.map((e) => e.phrase))], piece.phrases.map((_, k) => k));
+    const from = S.schedulePiece(piece, 120, piece.phrases.length - 1);
+    assert.equal(from[0].t, 0);
+    assert.equal(from.length, piece.phrases.at(-1).notes.length);
+  }
+});
+
+test('ripasso mirato: per ogni lettera di ogni brano, stessa melodia, lunghezze esatte, la lettera spesso presente', () => {
+  for (const song of S.catalog()) {
+    const letters = S.lettersOf(song);
+    assert.ok(letters.length >= 4 && !letters.includes(' '));
+    for (const ch of letters) {
+      const texts = S.targetedTexts(ch, song);
+      const piece = S.buildPiece(texts, song);               // lancia se le lunghezze non tornano
+      assert.equal(piece.phrases.length, song.phrases.length);
+      const joined = texts.join(' ');
+      const n = Array.from(joined).filter((c) => c === ch).length;
+      assert.ok(n >= song.phrases.length, `${song.id} «${ch}» ${n} volte in ${JSON.stringify(texts)}`);
+      for (const t of texts) { assert.match(t, /^[a-z]+( [a-z]+)*$/, t); }
+      const run = new S.SuonaRun({ song, texts, target: ch });
+      assert.equal(run.totalNotes, song.phrases.reduce((s, p) => s + p.notes.length, 0));
+    }
+  }
+  assert.deepEqual(S.targetedTexts('r'), S.targetedTexts('r', S.songById('ode')), 'Inno alla gioia: come prima');
+});
+
+test('ritmo misurato sui tempi veri delle note: tempo tenuto e regolarità, pause, ascolto ed errori esclusi', () => {
+  const song = S.songById('ode');
+  let t = 0;
+  const r = new S.SuonaRun({ song, now: () => t });
+  // 80 battiti al minuto esatti: semiminima 750 ms
+  const play = (k) => { for (let i = 0; i < k; i++) { const res = r.input(r.expected); t += res.note.beats * 750; } };
+  play(6);
+  r.pause(); t += 60000; r.resume();                 // pausa lunga: l'intervallo che la attraversa non conta
+  play(3);
+  r.hold(true); t += 20000;                          // ascolto: non conta
+  play(3);
+  r.input('x'); t += 2000;                           // errore con esitazione: l'intervallo non conta
+  play(20);
+  const s = r.summary({ bpm: 80 });
+  assert.equal(s.rhythm.bpm, 80);
+  assert.equal(s.rhythm.steady, 100);
+  assert.equal(s.rhythm.intervals, 5 + 2 + 2 + 19);
+  // stesso giro più lento del 25% e irregolare a metà
+  const st = S.rhythmStats([0, 1000, 2000, 3000, 4000, 4500, 6000, 7000].map((tt, i) => ({ t: tt, beats: 1, gap: i === 0 })));
+  assert.equal(st.bpm, 60);
+  assert.equal(st.steady, Math.round(100 * 5 / 7));
+  assert.equal(S.rhythmStats([{ t: 0, beats: 1, gap: true }, { t: 500, beats: 1, gap: false }]), null, 'troppo pochi intervalli');
+  // il tempo non si confonde con i tasti al minuto: crome a 120 = 240 tasti/min, ma il tempo resta 120
+  const eighths = Array.from({ length: 9 }, (_, i) => ({ t: i * 250, beats: 0.5, gap: i === 0 }));
+  assert.equal(S.rhythmStats(eighths).bpm, 120);
+});
+
+test('proposta a fine giro: ripasso della lettera, tempo più alto o brano successivo, senza blocchi', () => {
+  const ode = S.songById('ode'), passi = S.songById('passi');
+  const base = { accuracy: 98, worst: null, errors: 0, rhythm: { bpm: 80, steady: 90, intervals: 30 } };
+  assert.equal(S.advice({ ...base, accuracy: 88, worst: { ch: 'r', n: 4 } }, { bpm: 80, song: ode }).kind, 'review');
+  assert.equal(S.advice({ ...base, accuracy: 88, worst: { ch: 'r', n: 4 } }, { bpm: 80, song: ode }).letter, 'r');
+  const up = S.advice(base, { bpm: 80, song: ode });
+  assert.deepEqual([up.kind, up.bpm], ['faster', 90]);
+  assert.equal(S.advice({ ...base, rhythm: { bpm: 154, steady: 90, intervals: 30 } }, { bpm: 155, song: ode }).bpm, 160, 'fino al tempo del brano');
+  const next = S.advice({ ...base, rhythm: { bpm: 72, steady: 90, intervals: 20 } }, { bpm: 72, song: passi });
+  assert.equal(next.kind, 'next');
+  assert.equal(S.songById(next.song).level >= passi.level, true);
+  assert.notEqual(next.song, 'passi');
+  assert.equal(S.advice({ ...base, rhythm: { bpm: 60, steady: 50, intervals: 30 } }, { bpm: 80, song: ode }).kind, 'again');
+  assert.equal(S.advice({ ...base, rhythm: null }, { bpm: 80, song: ode }).kind, 'next', 'senza dati di ritmo si va avanti per precisione, senza consigli sul tempo');
+  for (const a of [up, next]) assert.ok(a.text.length > 10);
+});
+
+test('ambito dei confronti: brano e frase, distinti per brano', () => {
+  assert.equal(S.scopeKey({ song: 'ode', only: null }), 'ode/brano');
+  assert.equal(S.scopeKey({ song: 'impulso', only: 2 }), 'impulso/frase-3');
+  const hist = [{ song: 'ode', only: null, n: 1 }, { song: 'impulso', only: null, n: 2 }];
+  assert.equal(S.previousOfScope(hist, { song: 'ode', only: null }).n, 1);
+});
+
+test('proposta: frase singola pulita porta al brano intero; stonature solo sullo Spazio chiedono il pollice', () => {
+  const ode = S.songById('ode');
+  const clean = { accuracy: 100, worst: null, errors: 0, rhythm: { bpm: 80, steady: 95, intervals: 12 } };
+  assert.equal(S.advice({ ...clean, only: 2 }, { bpm: 80, song: ode }).kind, 'whole');
+  const sp = S.advice({ ...clean, accuracy: 90, errors: 2 }, { bpm: 80, song: ode });
+  assert.equal(sp.kind, 'again');
+  assert.match(sp.text, /solo sullo Spazio/);
+});
+
+test('Per Elisa: il levare vale solo all\'inizio del brano, le frasi 2 e 3 partono in battere', () => {
+  const pe = S.buildPiece(undefined, S.songById('per-elisa'));
+  assert.deepEqual(pe.phrases.map((p) => p.start), [0, 3.5, 6.5]);
+  assert.equal(S.barPos(pe, 0, 0), 1, 'la prima nota è levare (secondo ottavo di 3/8)');
+  assert.equal(S.barPos(pe, 0, 2), 0);
+  assert.equal(S.barPos(pe, 1, 0), 0, 'il Si iniziale della frase 2 è in battere');
+  assert.equal(S.barPos(pe, 2, 0), 0, 'il primo Mi della frase 3 è in battere');
+  assert.notEqual(S.barPos(pe, 2, 2), 0, 'il secondo Mi no');
+  const p3 = pe.phrases[2].notes, m3 = { ...pe, start: pe.phrases[2].start };
+  assert.ok(S.expression(p3, 0, m3) > S.expression(p3, 2, m3), 'accento sul primo Mi');
+  // stesso accento in ascolto (schedule) e mentre si scrive (SuonaRun), anche con la frase da sola
+  const ev = S.schedule(pe.phrases[2], 60, m3);
+  const run = new S.SuonaRun({ song: S.songById('per-elisa'), only: 2 });
+  assert.equal(run.input(run.expected).note.vel, ev[0].vel);
+  // Inno alla gioia: frasi da 16 battiti, nulla cambia
+  const ode = S.buildPiece();
+  assert.deepEqual(ode.phrases.map((p) => p.start), [0, 16, 32, 48]);
+});
+
+test('consiglio: senza ritmo misurabile niente frasi sul tempo; più veloce del tempo scelto non è «a tempo»', () => {
+  const passi = S.songById('passi'), ode = S.songById('ode');
+  const clean = { accuracy: 100, worst: null, errors: 0 };
+  for (const rhythm of [null, { bpm: 400, steady: 100, intervals: 6 }]) {
+    for (const only of [0, null]) {
+      const a = S.advice({ ...clean, rhythm, only }, { bpm: 60, song: passi });
+      assert.ok(!/a tempo|regolarit|battiti al minuto/.test(a.text), a.text);
+      assert.notEqual(a.kind, 'faster');
+      assert.match(a.text, rhythm ? /troppo veloce/ : /non si è potuto misurare/);
+    }
+  }
+  const fast = S.advice({ ...clean, rhythm: { bpm: 120, steady: 95, intervals: 30 } }, { bpm: 60, song: ode });
+  assert.equal(fast.kind, 'again');
+  assert.match(fast.text, /circa 120.*più veloce/);
+  assert.equal(S.rhythmMeasurable(null), false);
+  assert.equal(S.rhythmMeasurable({ bpm: 301, steady: 90 }), false);
+  assert.equal(S.rhythmMeasurable({ bpm: 120, steady: 90 }), true);
+});
+
+test('lettere del ripasso: quelle del brano più quelle del giro fatto (anche le parole di un ripasso)', () => {
+  const passi = S.songById('passi');
+  const texts = S.targetedTexts('k', passi);
+  const letters = S.reviewLetters(passi, texts);
+  for (const ch of S.lettersOf(passi)) assert.ok(letters.includes(ch));
+  for (const ch of texts.join('').replace(/ /g, '')) assert.ok(letters.includes(ch), ch);
+  // secondo ripasso su una lettera arrivata dal primo
+  const extra = letters.find((c) => !S.lettersOf(passi).includes(c));
+  assert.ok(extra, 'il ripasso della K porta lettere nuove');
+  const t2 = S.targetedTexts(extra, passi);
+  assert.ok(t2.join('').includes(extra));
+});
+
+// ---------- Progressi salvati nel browser (solo aggregati, chiave separata) ----------
+function fakeStorage(init = {}) {
+  const m = new Map(Object.entries(init));
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), map: m };
+}
+const run = (over = {}) => ({ song: 'passi', only: null, accuracy: 96, errors: 1, target: null, rhythm: { bpm: 70, steady: 90, intervals: 30 }, ...over });
+
+test('progressi: chiave dieciDita.suona.v1, giri completi per brano, migliori risultati, data, tempo e ultimo brano', () => {
+  assert.equal(S.STORE_KEY, 'dieciDita.suona.v1');
+  const st = fakeStorage();
+  const p = new S.ProgressStore(st);
+  assert.deepEqual(p.song('passi'), null);
+  const a = p.record(run(), '2026-12-14');
+  assert.deepEqual(a.records, { accuracy: false, tempo: false });
+  assert.equal(a.first, true);
+  assert.deepEqual(p.song('passi'), { bestAccuracy: 96, bestTempo: 70, runs: 1, last: '2026-12-14' });
+  const b = p.record(run({ accuracy: 99, rhythm: { bpm: 82, steady: 88, intervals: 30 } }), '2026-12-15');
+  assert.deepEqual(b.records, { accuracy: true, tempo: true });
+  assert.deepEqual([b.prev.bestAccuracy, b.prev.bestTempo], [96, 70]);
+  // tempo non regolare, non misurabile o con troppe stonature: non diventa record
+  for (const r of [{ bpm: 150, steady: 50, intervals: 30 }, { bpm: 400, steady: 100, intervals: 30 }, null]) p.record(run({ accuracy: 97, rhythm: r }), '2026-12-16');
+  p.record(run({ accuracy: 80, rhythm: { bpm: 140, steady: 95, intervals: 30 } }), '2026-12-16');
+  assert.deepEqual(p.song('passi'), { bestAccuracy: 99, bestTempo: 82, runs: 6, last: '2026-12-16' });
+  // le frasi da sole non contano come giri del brano
+  assert.equal(p.record(run({ only: 1, accuracy: 100 }), '2026-12-17'), null);
+  assert.equal(p.song('passi').runs, 6);
+  p.setBpm(88); p.setLastSong('brilla');
+  const saved = JSON.parse(st.getItem(S.STORE_KEY));
+  assert.deepEqual(Object.keys(saved).sort(), ['bpm', 'lastSong', 'songs', 'v']);
+  assert.deepEqual([saved.bpm, saved.lastSong], [88, 'brilla']);
+  // un'altra pagina rilegge gli stessi dati
+  const again = new S.ProgressStore(st);
+  assert.deepEqual([again.bpm, again.lastSong, again.song('passi').runs], [88, 'brilla', 6]);
+  assert.equal(again.reset(), true);
+  assert.equal(st.getItem(S.STORE_KEY), null);
+  assert.deepEqual([again.bpm, again.lastSong, again.song('passi')], [null, null, null]);
+});
+
+test('progressi: storage assente, che lancia errori o corrotto non rompe nulla', () => {
+  const none = new S.ProgressStore(null);
+  assert.equal(none.enabled, false);
+  none.record(run(), '2026-12-14'); none.setBpm(90);
+  assert.equal(none.song('passi').runs, 1, 'senza storage resta in memoria per la sessione');
+  const boom = { getItem() { throw new Error('vietato'); }, setItem() { throw new Error('pieno'); }, removeItem() { throw new Error('no'); } };
+  const b = new S.ProgressStore(boom);
+  b.record(run(), '2026-12-14'); b.setBpm(70); b.reset();
+  for (const raw of ['{rotto', '[]', '"x"', '{"v":2,"songs":{}}', JSON.stringify({ v: 1, bpm: 'veloce', lastSong: 5, songs: { passi: { bestAccuracy: 'tanto', runs: -3, last: 'ieri' }, '': 1 } })]) {
+    const st = fakeStorage({ [S.STORE_KEY]: raw });
+    const p = new S.ProgressStore(st);
+    assert.equal(p.bpm, null, raw);
+    assert.equal(p.lastSong, null, raw);
+    const e = p.song('passi');
+    assert.ok(e === null || (e.bestAccuracy === null && e.runs === 0 && e.last === null), raw + ' ' + JSON.stringify(e));
+    p.record(run(), '2026-12-14');
+    assert.equal(JSON.parse(st.getItem(S.STORE_KEY)).songs.passi.runs, 1, 'dati ripuliti e riscritti');
+  }
+});
+
+test('progressi con due schede aperte: nessun giro perso, niente dati azzerati che ritornano', () => {
+  const st = fakeStorage();
+  const a = new S.ProgressStore(st), b = new S.ProgressStore(st);
+  a.record(run(), '2026-12-14');                 // A completa un brano
+  b.setBpm(90);                                   // B, aperta prima, cambia solo il tempo
+  let d = JSON.parse(st.getItem(S.STORE_KEY));
+  assert.equal(d.songs.passi.runs, 1, 'il giro di A resta');
+  assert.equal(d.bpm, 90);
+  b.record(run({ accuracy: 92 }), '2026-12-15');  // record calcolato sul dato aggiornato, non sulla copia vecchia di B
+  d = JSON.parse(st.getItem(S.STORE_KEY));
+  assert.deepEqual([d.songs.passi.runs, d.songs.passi.bestAccuracy], [2, 96]);
+  // A azzera; B, che aveva caricato i record, cambia tempo: i dati azzerati non tornano
+  assert.equal(a.reset(), true);
+  b.setBpm(100);
+  d = JSON.parse(st.getItem(S.STORE_KEY));
+  assert.deepEqual(d.songs, {}, 'niente giri resuscitati');
+  assert.equal(d.bpm, 100);
+  // B rilegge (evento storage) e vede lo stato vero
+  b.reload();
+  assert.equal(b.song('passi'), null);
+});
+
+test('progressi: scrittura o azzeramento falliti vengono detti, mai dati per riusciti', () => {
+  const m = new Map();
+  let fullDisk = false, noRemove = false;
+  const st = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { if (fullDisk) throw new DOMException('pieno', 'QuotaExceededError'); m.set(k, v); }, removeItem: (k) => { if (noRemove) throw new Error('no'); m.delete(k); } };
+  const p = new S.ProgressStore(st);
+  p.record(run(), '2026-12-14');
+  assert.equal(p.saved, true);
+  fullDisk = true;
+  const r = p.record(run({ accuracy: 99 }), '2026-12-15');
+  assert.equal(p.saved, false, 'giro non salvato');
+  assert.equal(r.saved, false);
+  assert.equal(r.entry.runs, 2, 'il risultato resta per la sessione');
+  fullDisk = false; noRemove = true;
+  assert.equal(p.reset(), false, 'azzeramento non riuscito');
+  assert.ok(m.has(S.STORE_KEY), 'i dati ci sono ancora');
+  assert.equal(p.song('passi').runs, 2, 'restano i dati salvati più il giro non salvato di questa pagina');
+  // lettura che fallisce: nessuna scrittura alla cieca sopra dati che non si possono leggere
+  const blind = { getItem() { throw new Error('vietato'); }, setItem() { throw new Error('non chiamare'); }, removeItem() {} };
+  const q = new S.ProgressStore(blind);
+  q.setBpm(80);
+  assert.equal(q.saved, false);
+});
+
+test('progressi: dopo un azzeramento il giro successivo salva anche brano e tempo attivi', () => {
+  const st = fakeStorage();
+  const p = new S.ProgressStore(st);
+  p.setLastSong('passi'); p.setBpm(120);
+  p.reset();
+  p.record(run(), '2026-12-14', { bpm: 120 });
+  const d = JSON.parse(st.getItem(S.STORE_KEY));
+  assert.deepEqual([d.lastSong, d.bpm], ['passi', 120]);
+  // anche una frase da sola ricorda brano e tempo, senza contare come giro
+  p.reset();
+  assert.equal(p.record(run({ only: 0 }), '2026-12-14', { bpm: 72 }), null);
+  const e = JSON.parse(st.getItem(S.STORE_KEY));
+  assert.deepEqual([e.lastSong, e.bpm, e.songs], ['passi', 72, {}]);
+});
+
+test('progressi: dati incoerenti o date impossibili scartati; il ripasso mirato del brano intero conta', () => {
+  for (const songEntry of [{ runs: 1, bestAccuracy: 'x', last: '2026-99-99' }, { runs: 0, bestAccuracy: 100, bestTempo: 120, last: '2026-12-01' }, { runs: 1, last: '2026-02-30' }]) {
+    const st = fakeStorage({ [S.STORE_KEY]: JSON.stringify({ v: 1, songs: { passi: songEntry } }) });
+    const p = new S.ProgressStore(st);
+    const e = p.song('passi');
+    assert.ok(e === null || (e.last === null && (e.runs > 0 || (e.bestAccuracy === null && e.bestTempo === null))), JSON.stringify(e));
+    const r = p.record(run({ accuracy: 90 }), '2026-12-14');
+    assert.equal(r.entry.bestAccuracy, 90, 'nessun record invisibile sopravvive: ' + JSON.stringify(songEntry));
+  }
+  const p = new S.ProgressStore(fakeStorage());
+  const r = p.record(run({ target: 'k', accuracy: 98 }), '2026-12-14');
+  assert.equal(r.entry.runs, 1, 'ripasso mirato del brano intero: stessa melodia, conta come giro');
+  assert.equal(S.validDay('2026-02-29'), false);
+  assert.equal(S.validDay('2028-02-29'), true);
+});
+
+test('progressi non salvati: restano in memoria e si riapplicano sopra la rilettura finché la pagina è aperta', () => {
+  const m = new Map();
+  let full = true;
+  const st = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { if (full) throw new DOMException('pieno', 'QuotaExceededError'); m.set(k, v); }, removeItem: (k) => m.delete(k) };
+  const p = new S.ProgressStore(st);
+  const a = p.record(run(), '2026-12-14', { bpm: 70 });
+  assert.equal(a.saved, false);
+  p.setBpm(90);                                         // la rilettura non cancella il giro non salvato
+  assert.equal(p.song('passi').runs, 1);
+  const b = p.record(run({ accuracy: 99 }), '2026-12-15');
+  assert.deepEqual([b.entry.runs, b.records.accuracy, p.song('passi').bestAccuracy, p.bpm], [2, true, 99, 90]);
+  p.reload();                                           // evento storage da un'altra scheda
+  assert.equal(p.song('passi').runs, 2);
+  // lo spazio torna: alla prossima modifica si salva tutto quello che era rimasto in memoria
+  full = false;
+  p.setLastSong('brilla');
+  assert.equal(p.saved, true);
+  const d = JSON.parse(m.get(S.STORE_KEY));
+  assert.deepEqual([d.songs.passi.runs, d.songs.passi.bestAccuracy, d.bpm, d.lastSong], [2, 99, 90, 'brilla']);
+  // un'altra scheda nel frattempo aveva salvato un giro su un altro brano: si somma, non si perde
+  const other = new S.ProgressStore(st);
+  other.record(run({ song: 'brilla' }), '2026-12-16');
+  p.record(run(), '2026-12-16');
+  const e = JSON.parse(m.get(S.STORE_KEY));
+  assert.deepEqual([e.songs.passi.runs, e.songs.brilla.runs], [3, 1]);
+});
+
+test('progressi: un miglior tempo senza intonazione valida (sotto 95% o assente) viene scartato', () => {
+  for (const entry of [{ runs: 2, bestAccuracy: 80, bestTempo: 150 }, { runs: 1, bestTempo: 150 }]) {
+    const p = new S.ProgressStore(fakeStorage({ [S.STORE_KEY]: JSON.stringify({ v: 1, songs: { passi: entry } }) }));
+    assert.equal(p.song('passi').bestTempo, null, JSON.stringify(entry));
+  }
+  const ok = new S.ProgressStore(fakeStorage({ [S.STORE_KEY]: JSON.stringify({ v: 1, songs: { passi: { runs: 1, bestAccuracy: 96, bestTempo: 110 } } }) }));
+  assert.equal(ok.song('passi').bestTempo, 110);
+});

@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dieci Dita — la tastiera è il tuo strumento</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>🎹 Dieci Dita <small>scuola di tastiera</small></h1>
+    <div class="controls">
+      <label>Testo
+        <select id="sel-lang">
+          <option value="it">Italiano</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      <label>Tastiera
+        <select id="sel-layout">
+          <option value="it">Italiana (QWERTY IT)</option>
+          <option value="us">US International</option>
+        </select>
+      </label>
+      <label>Suono
+        <select id="sel-sound" title="Come suonano i tasti">
+          <option value="band">🎹 band (strumenti veri, pilot)</option>
+          <option value="groove">🥁 groove (sintetico)</option>
+          <option value="tune">🎵 brano famoso</option>
+          <option value="melody">🎶 melodia per parola</option>
+          <option value="letter">🔤 una nota per lettera</option>
+          <option value="off">🔇 muto</option>
+        </select>
+      </label>
+      <button id="btn-music" class="icon" title="Musica di sottofondo">🎵</button>
+      <button id="btn-help" class="icon" title="Minicorso">❓</button>
+      <button id="btn-stats" class="icon" title="Statistiche">📊</button>
+      <button id="btn-map" class="icon" title="Repertorio">🎼</button>
+    </div>
+  </header>
+
+  <div id="prova-banner" class="prova-banner hidden" role="note" aria-label="Versione di prova">
+    <strong>Versione di prova</strong>
+    <span>Tutte le lezioni e tutti gli studi sono aperti, in qualsiasi ordine. Niente viene salvato: i tuoi progressi restano come sono.</span>
+    <nav class="prova-links" aria-label="Altre pagine">
+      <a href="index.html">Torna alla versione normale</a>
+      <a href="lab.html?prova=1">Laboratorio di prova</a>
+      <a href="suona.html">Suona</a>
+    </nav>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <main>
+    <!-- Mappa delle lezioni -->
+    <section id="view-map" class="view">
+      <h2 class="section-title">Repertorio</h2>
+      <p class="intro">Impara la tastiera come si impara uno strumento: prima due note con gli indici, poi una
+        corda alla volta. Ogni tasto giusto suona una nota, ogni errore è una stonatura. Supera una lezione
+        con almeno <strong>94% di intonazione</strong> per sbloccare la successiva. Le ultime tre, i brani
+        veri, sono sempre aperte.</p>
+      <section class="free-write">
+        <h3>✍️ Scrittura libera <small>prova come suona una frase tua</small></h3>
+        <textarea id="free-text" rows="2" placeholder="Scrivi qui una frase, poi ascoltala o suonala scrivendola…"></textarea>
+        <div class="free-actions">
+          <button id="free-listen">🔊 Ascolta</button>
+          <button id="free-play" class="primary">🎹 Suonala scrivendola</button>
+          <span class="hint">Usa il selettore <b>Suono</b> in alto per confrontare groove, brano famoso, melodia per parola e nota per lettera.</span>
+        </div>
+      </section>
+      <div id="stage-grid" class="stage-grid"></div>
+      <p id="prova-entry" class="prova-entry"><a href="index.html?prova=1">Versione di prova: tutto aperto, senza salvare</a></p>
+    </section>
+
+    <!-- Lezione -->
+    <section id="view-lesson" class="view hidden">
+      <div class="lesson-head">
+        <div>
+          <h2 id="lesson-title"></h2>
+          <p id="lesson-hint" class="hint"></p>
+        </div>
+        <div class="lesson-right">
+          <div class="lesson-progress" id="lesson-progress"></div>
+          <div id="ex-name" class="ex-name"></div>
+          <div id="bpm-box" class="bpm-box" title="Tempo della base ritmica: in auto segue la velocità delle tue dita">
+            <span id="beat-dot" class="beat-dot" title="battito"></span>
+            <button id="bpm-minus" class="small">−</button>
+            <span>♩ = <b id="bpm-value">60</b> bpm <em id="bpm-mode">fisso</em></span>
+            <button id="bpm-plus" class="small">+</button>
+            <button id="bpm-auto" class="small hidden" title="Sperimentale: la base segue il tuo tempo">auto</button>
+            <em id="band-status" class="band-status"></em>
+            <span id="intensity" class="intensity" title="Intensità della base: cresce con la tua velocità, cambia a inizio battuta"><i></i><i></i><i></i><i></i></span>
+          </div>
+        </div>
+      </div>
+
+      <nav id="prova-nav" class="prova-nav hidden" aria-label="Scegli lezione e studio (prova)">
+        <label>Lezione
+          <select id="prova-stage"></select>
+        </label>
+        <span class="prova-studies-label" id="prova-studies-label">Studio</span>
+        <span id="prova-studies" class="prova-studies" role="group" aria-labelledby="prova-studies-label"></span>
+      </nav>
+
+      <div class="live-stats">
+        <div><span id="st-wpm">0</span><small>tempo (parole/min)</small></div>
+        <div><span id="st-acc">100</span><small>% intonazione</small></div>
+        <div><span id="st-err">0</span><small>stonature</small></div>
+        <div><span id="st-time">0</span><small>secondi</small></div>
+      </div>
+
+      <div class="zones">
+        <section class="zone zone-score" aria-label="Spartito">
+          <div class="zone-title">🎼 Spartito <small>tieni gli occhi qui</small>
+            <button id="btn-notation" class="small" title="Mostra note sopra le lettere e pentagramma">♫ note</button></div>
+          <div id="text-box" class="text-box" tabindex="0"></div>
+          <input id="catcher" class="catcher" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="area di battitura">
+          <div id="next-hint" class="next-hint"></div>
+          <div id="stave" class="stave" aria-hidden="true"></div>
+        </section>
+        <section class="zone zone-instrument" aria-label="Strumento">
+          <div class="zone-title">🎹 Strumento <small>riferimento: guardalo sempre meno</small>
+            <button id="btn-hide-kb" class="small">Nascondi</button></div>
+          <div id="instrument-body">
+            <div id="keyboard" class="keyboard"></div>
+            <div id="hands" class="hands"></div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- Risultato -->
+    <div id="result" class="overlay hidden">
+      <div class="card">
+        <h2 id="res-title">Studio eseguito!</h2>
+        <div id="res-stars" class="stars"></div>
+        <div class="res-grid">
+          <div><span id="res-wpm"></span><small>parole/min</small></div>
+          <div><span id="res-acc"></span><small>% intonazione</small></div>
+          <div><span id="res-err"></span><small>stonature</small></div>
+        </div>
+        <p id="res-msg"></p>
+        <div class="actions">
+          <button id="btn-listen">🔊 Riascolta</button>
+          <button id="btn-retry">↻ Ripeti</button>
+          <button id="btn-next" class="primary">Avanti →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Minicorso (prima visita o pulsante ❓) -->
+    <div id="onboarding" class="overlay hidden">
+      <div class="card course">
+        <div class="course-steps">
+          <section class="step">
+            <h2>1 · Posizione delle mani</h2>
+            <p>Appoggia i polpastrelli sulla <b>riga centrale</b>: sinistra su <kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><kbd>F</kbd>,
+              destra su <kbd>J</kbd><kbd>K</kbd><kbd>L</kbd><kbd>ò</kbd> (o <kbd>;</kbd>). Gli indici sentono le
+              <b>tacche in rilievo</b> di F e J: sono la tua bussola. Pollici sullo spazio, polsi sollevati e rilassati.</p>
+            <p class="meta">Ogni dito ha i suoi tasti: dopo averli premuti <b>torna sempre</b> alla riga centrale.</p>
+          </section>
+          <section class="step">
+            <h2>2 · Dove guardare</h2>
+            <p>Guarda <b>solo lo Spartito</b>, cioè il testo da scrivere. Mai la tastiera fisica, mai le mani.
+              All'inizio sembra impossibile: le dita trovano i tasti dalle tacche, non dagli occhi.</p>
+            <p class="meta">La tastiera disegnata a schermo è il tuo <b>Strumento</b>: un riferimento per sapere
+              "quale dito". Guardalo con la coda dell'occhio, e nascondilo appena puoi.</p>
+          </section>
+          <section class="step">
+            <h2>3 · Come leggere i suggerimenti</h2>
+            <p>Sotto il testo vedi la <b>prossima nota</b> (tasto + dito, in grande) e le <b>lettere che seguono</b>.
+              Allenati a leggere qualche lettera avanti: è così che si diventa fluidi.</p>
+            <p class="meta">Se la tua tastiera fisica è diversa (italiana o US International), il gioco se ne accorge dal
+              tasto accanto alla L e si adatta da solo.</p>
+          </section>
+          <section class="step">
+            <h2>4 · La regola d'oro</h2>
+            <p><b>Intonazione prima del tempo.</b> Vai lento, anche lentissimo: un tasto sbagliato è una stonatura
+              e non fa avanzare, devi premere quello giusto. La velocità arriva da sola quando le dita hanno memorizzato.</p>
+            <p class="meta">Serve il 94% di intonazione per superare una lezione. 10 minuti al giorno battono un'ora alla settimana.</p>
+          </section>
+          <section class="step">
+            <h2>5 · È musica</h2>
+            <p>Ogni tasto giusto suona una nota: grave a sinistra, acuta a destra. Le note che suoni compaiono sul
+              pentagramma. Si parte da due sole note, <kbd>F</kbd> e <kbd>J</kbd>, come i primi tasti di un pianoforte.</p>
+            <p class="meta">Pronto? Mani sulla riga centrale, occhi sullo spartito.</p>
+          </section>
+        </div>
+        <div class="course-dots" id="course-dots"></div>
+        <div class="actions">
+          <button id="course-skip">Salta</button>
+          <button id="course-prev">←</button>
+          <button id="course-next" class="primary">Avanti →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Statistiche -->
+    <section id="view-stats" class="view hidden">
+      <h2>Il tuo diario di studio</h2>
+      <div class="live-stats">
+        <div><span id="tot-sessions">0</span><small>studi eseguiti</small></div>
+        <div><span id="tot-best">0</span><small>record parole/min</small></div>
+        <div><span id="tot-avg">0</span><small>media ultimi 10</small></div>
+        <div><span id="tot-time">0</span><small>minuti totali</small></div>
+      </div>
+      <h3>Note che stoni di più</h3>
+      <p class="hint">Più il tasto è rosso, più stonature hai fatto su quel carattere.</p>
+      <div id="heat-keyboard" class="keyboard heat"></div>
+      <h3>Ultimi studi</h3>
+      <table id="history"><thead><tr><th>Quando</th><th>Lingua</th><th>Lezione</th><th>parole/min</th><th>intonazione</th></tr></thead><tbody></tbody></table>
+      <button id="btn-reset" class="danger">Azzera tutti i progressi</button>
+      <p id="prova-stats-note" class="hint hidden">Nella versione di prova gli studi non entrano nel diario: qui vedi i dati salvati della versione normale.</p>
+    </section>
+  </main>
+
+  <script src="js/layouts.js"></script>
+  <script src="js/corpus.js"></script>
+  <script src="js/lessons.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/music.js"></script>
+  <script src="js/app.js"></script>
+  <script type="module" src="js/band.js"></script>
+</body>
+</html>
