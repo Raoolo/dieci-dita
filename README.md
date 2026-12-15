@@ -11,7 +11,7 @@ Apri **Suona** (`suona.html`). Al primo accesso una guida di tre schede spiega d
 un brano e scrivi il testo che scorre sotto il pentagramma: ogni carattere, Spazio compreso, è una nota. Ogni lettera
 ha il colore del dito che la deve premere, e sotto la lettera da premere vedi la mano con quel dito evidenziato.
 
-- **Brani**: dodici, dal livello 1 (solo F, J, D, K e Spazio) al 7 (cifre e tutta la tastiera). Ci sono estratti
+- **Brani**: tredici, dal livello 1 (solo F, J, D, K e Spazio) al 7 (cifre e tutta la tastiera). Ci sono estratti
   brevi e versioni complete: Inno alla gioia, Per Elisa (prima parte), Fra Martino a canone, Brilla brilla, il
   Minuetto in Sol di Petzold, più tre brani originali pop ed elettronici. I livelli 6 e 7 allenano maiuscole (con
   Maiusc della mano opposta), punteggiatura, lettere accentate e cifre.
