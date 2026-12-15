@@ -13,6 +13,15 @@
       <span class="brand-sub">Suona</span>
     </div>
     <p id="piano-state" class="piano-state" data-state="loading">Pianoforte in arrivo…</p>
+    <div class="kb-layout" role="radiogroup" aria-label="La tua tastiera">
+      <span class="kb-layout-label" aria-hidden="true">Tastiera</span>
+      <button role="radio" data-layout="it" aria-checked="true">Italiana</button>
+      <button role="radio" data-layout="us" aria-checked="false" aria-label="US International">US Intl</button>
+    </div>
+    <button id="btn-guide" class="ghost" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6"/><path d="M12 17h.01"/></svg>
+      <span>Guida</span>
+    </button>
     <button id="btn-mute" class="ghost" aria-pressed="false">
       <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-on"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9c1.3 1.6 1.3 4.4 0 6M19 6.5c2.6 3 2.6 8 0 11"/></svg>
       <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-off"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>
@@ -33,7 +42,7 @@
         <p id="piece-meta" class="meta"></p>
         <p id="piece-focus" class="focus"></p>
         <div id="songs" class="songs hidden" role="region" aria-label="Scegli un brano">
-          <p class="songs-intro">Tutti i brani sono aperti, dal livello 1 (il più facile) al 5. Ogni tasto giusto suona la nota successiva, spazi compresi.</p>
+          <p class="songs-intro">Tutti i brani sono aperti, dal livello 1 (il più facile) in su. Ogni tasto giusto suona la nota successiva, spazi compresi.</p>
           <ul id="song-list" class="song-list"></ul>
           <p class="store"><span id="store-note"></span>
             <button id="btn-reset" type="button" class="link-btn">Azzera i progressi</button></p>
@@ -42,12 +51,24 @@
       <div class="scope" role="group" aria-label="Cosa suonare">
         <button id="scope-all" class="scope-all" data-scope="all" aria-pressed="true">Brano intero</button>
         <ol id="phrases" class="phrases" aria-label="Frasi del brano"></ol>
+        <span id="phrase-pick" class="phrase-pick hidden">
+          <button id="ph-prev" type="button" class="ph-step" aria-label="Frase precedente, da sola">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg>
+          </button>
+          <select id="ph-select" aria-label="Suona una frase da sola"></select>
+          <button id="ph-next" type="button" class="ph-step" aria-label="Frase successiva, da sola">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg>
+          </button>
+        </span>
       </div>
     </div>
 
     <section id="play" class="play" aria-label="Leggio">
       <div id="stand" class="stand">
-        <div id="melody" class="melody" aria-hidden="true"></div>
+        <div id="score" class="score" aria-hidden="true">
+          <i class="hitline"></i>
+          <div id="melody" class="melody"></div>
+        </div>
         <div class="guide">
           <p id="finger" class="finger" aria-live="off"></p>
           <div id="picto" class="picto-box"></div>
@@ -70,28 +91,26 @@
         </button>
         <div class="tempo" role="group" aria-labelledby="tempo-label">
           <span id="tempo-label" class="tempo-label">Tempo</span>
-          <span class="presets" role="radiogroup" aria-label="Tempi pronti">
-            <button role="radio" data-bpm="60" aria-checked="true">60</button>
-            <button role="radio" data-bpm="80" aria-checked="false">80</button>
-            <button role="radio" data-bpm="100" aria-checked="false">100</button>
-            <button id="preset-song" role="radio" data-bpm="160" aria-checked="false" aria-label="Beethoven, 160 battiti al minuto"
-                    title="Il tempo scritto da Beethoven: una minima vale 80, cioè 160 battiti al minuto">Beethoven</button>
+          <span class="presets" role="radiogroup" aria-label="Tempo rispetto al brano">
+            <button role="radio" data-pct="50" aria-checked="false">50%</button>
+            <button role="radio" data-pct="75" aria-checked="false">75%</button>
+            <button id="preset-song" role="radio" data-pct="100" aria-checked="true">100%</button>
           </span>
           <span class="stepper">
             <button id="bpm-down" class="step" aria-label="Più lento di 5">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>
             </button>
-            <input id="bpm" type="number" min="40" max="200" step="1" value="60" inputmode="numeric"
+            <input id="bpm" type="number" min="40" max="200" step="1" value="160" inputmode="numeric"
                    aria-label="Battiti al minuto" aria-describedby="tempo-unit">
             <button id="bpm-up" class="step" aria-label="Più veloce di 5">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg>
             </button>
           </span>
-          <span id="tempo-unit" class="tempo-unit">battiti al minuto</span>
+          <span id="tempo-unit" class="tempo-unit"><span class="unit-long">battiti al minuto · </span><b id="tempo-pct">100%</b></span>
         </div>
-        <button id="btn-rhythm" class="ghost toggle" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17h14"/><path d="M5 12h9"/><path d="M5 7h4"/><circle cx="18" cy="9" r="2.2"/></svg>
-          <span>Guida del ritmo</span>
+        <button id="btn-scroll" class="ghost toggle" aria-pressed="true" title="Le note scorrono verso la linea al tempo scelto; se sei in ritardo ti aspettano">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h11"/><path d="M11 8l4 4-4 4"/><path d="M19 5v14"/></svg>
+          <span>Scorrimento</span>
         </button>
         <span class="spacer"></span>
         <button id="btn-pause" class="ghost">
@@ -106,12 +125,13 @@
     <section id="results" class="results hidden" aria-labelledby="res-title">
       <h1 id="res-title" tabindex="-1">Brano completato</h1>
       <dl id="res-metrics" class="metrics"></dl>
+      <div id="res-path" class="path" aria-label="Prima la precisione, poi la velocità"></div>
       <p id="res-compare" class="compare"></p>
       <p id="res-record" class="record"></p>
       <p id="res-next" class="res-next"></p>
       <div class="res-actions">
         <button id="btn-advice" class="primary hidden"></button>
-        <span class="review">
+        <span id="review-box" class="review">
           <label for="review-letter">Ripasso mirato, stessa melodia:</label>
           <select id="review-letter"></select>
           <button id="btn-target" class="secondary"></button>
@@ -121,7 +141,7 @@
         <button id="btn-again" class="secondary">Suona di nuovo lo stesso testo</button>
         <button id="btn-whole" class="secondary hidden">Torna al brano intero</button>
       </div>
-      <p class="fine"><span id="res-fine"></span> Il ritmo si misura sulle durate delle note; pause e ascolti non contano.</p>
+      <p class="fine"><span id="res-fine"></span> Il ritmo si misura sulle durate delle note; non contano pause, ascolti, stonature e le attese dello scorrimento oltre un battito.</p>
     </section>
 
     <section class="instrument" aria-label="Tastiera">
@@ -135,17 +155,33 @@
         (pubblico dominio, arrangiate per una nota a tasto); «Passi di casa», «Piazza viva» e «Impulso» originali di Dieci dita.
         Pianoforte: <a href="samples/README.md">Salamander Grand Piano</a>, Yamaha C5 registrato da Alexander Holm,
         licenza <a href="https://creativecommons.org/licenses/by/3.0/" rel="license noopener">CC BY 3.0</a>.
-        Tempo di Beethoven (minima = 80): M. Noorduin, «The metronome marks for Beethoven's Ninth Symphony in context»,
+        Tempo del brano per l'Inno alla gioia, quello di Beethoven (minima = 80): M. Noorduin, «The metronome marks for Beethoven's Ninth Symphony in context»,
         <i>Early Music</i> 49, 2021, <a href="https://doi.org/10.1093/em/caab005" rel="noopener">doi:10.1093/em/caab005</a>.
         Altre prove: <a href="index.html?prova=1">il gioco completo</a> e <a href="lab.html?prova=1">il laboratorio</a>.</p>
     </footer>
   </main>
 
+  <div id="intro" class="intro hidden" role="dialog" aria-modal="true" aria-labelledby="intro-title">
+    <div class="intro-box">
+      <p class="intro-step"><span id="intro-count">1 di 3</span></p>
+      <h2 id="intro-title" tabindex="-1"></h2>
+      <div id="intro-body" class="intro-body"></div>
+      <div id="intro-kb" class="intro-kb" aria-hidden="true"></div>
+      <div class="intro-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="intro-actions">
+        <button id="intro-skip" type="button" class="link-btn">Salta la guida</button>
+        <span class="spacer"></span>
+        <button id="intro-back" type="button" class="ghost">Indietro</button>
+        <button id="intro-next" type="button" class="primary">Avanti</button>
+      </div>
+    </div>
+  </div>
+
   <input id="catcher" class="catcher" type="text" autocomplete="off" autocorrect="off" autocapitalize="off"
          spellcheck="false" aria-label="Scrivi qui il testo del brano">
 
   <script src="js/music.js"></script>
-  <script src="js/lab/core.js"></script>
+  <script src="js/layouts.js"></script>
   <script src="js/suona/songs.js"></script>
   <script src="js/suona/core.js"></script>
   <script src="js/suona/piano.js"></script>

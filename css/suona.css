@@ -36,6 +36,8 @@
   --skin: #e9dccb;
   --f-lp: #b78ad8; --f-lr: #6eb2d8; --f-lm: #6fc293; --f-li: #e2b45c;
   --f-ri: #e59a6b; --f-rm: #6fc293; --f-rr: #6eb2d8; --f-rp: #b78ad8; --f-th: #c9bdd2;
+  /* le stesse dita in inchiostro scuro, leggibili sulla carta (contrasto almeno 4,5:1) */
+  --fi-p: #6a3d94; --fi-r: #1d5c82; --fi-m: #21673d; --fi-li: #7a4f00; --fi-ri: #983f12;
   --display: "Bodoni Moda", "Didot", Georgia, serif;
   --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, sans-serif;
   --ease: cubic-bezier(.16, 1, .3, 1);
@@ -159,14 +161,24 @@ main { position: relative; }
   padding: clamp(1rem, 3vw, 1.8rem) clamp(1rem, 3vw, 2.4rem) clamp(.8rem, 2vw, 1.2rem);
   box-shadow: 0 30px 60px -30px #000c, 0 2px 0 var(--paper-edge) inset;
 }
-.melody {
-  --n: 17; --step: clamp(2.6rem, min(5.2vw * 17 / var(--n), 4.4rem), 4.4rem); --staff: 3.4rem;
-  --cue-h: .62rem;
-  display: flex; flex-wrap: nowrap; justify-content: center; gap: 0; min-height: calc(var(--staff) + 4.6rem);
-  padding-bottom: calc(var(--cue-h) + .5rem);
-  background: repeating-linear-gradient(180deg, transparent 0 calc(var(--staff) / 4 - 1px), #2a1b0514 calc(var(--staff) / 4 - 1px) calc(var(--staff) / 4)) top / 100% calc(var(--staff) + 1px) no-repeat;
+/* striscia dello spartito: le note scorrono verso la linea di battuta (--hit), pentagramma fermo dietro */
+.score {
+  --step: 48px; --hit: 25%; --staff: 3.2rem; --cue-h: .62rem;
+  position: relative; overflow: hidden; height: calc(var(--staff) + var(--step) * .95 + var(--cue-h) + 1.3rem);
+  background: repeating-linear-gradient(180deg, transparent 0 calc(var(--staff) / 4 - 1px), #2a1b0514 calc(var(--staff) / 4 - 1px) calc(var(--staff) / 4)) 0 .3rem / 100% calc(var(--staff) + 1px) no-repeat;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 6%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 6%, #000 88%, transparent 100%);
 }
-.col { position: relative; align-self: flex-start; display: grid; grid-template-rows: calc(var(--staff) + .4rem) auto; justify-items: center; width: var(--step); flex: none; }
+.hitline { position: absolute; left: var(--hit); top: 0; bottom: .2rem; width: 2px; margin-left: -1px; background: linear-gradient(180deg, var(--brass-deep), #b98a3240); border-radius: 2px; }
+.melody { position: absolute; inset: 0; will-change: transform; }
+.col {
+  position: absolute; top: .5rem; width: calc(var(--step) * .9); transform: translateX(-50%);
+  display: grid; grid-template-rows: calc(var(--staff) + .3rem) auto; justify-items: center;
+}
+.col.measure::before, .col.phrase-start::before {
+  content: ""; position: absolute; left: calc(var(--step) * -.33); top: 0; height: var(--staff); width: 1px; background: #2a1b0533;
+}
+.col.phrase-start::before { width: 2px; background: #2a1b0566; left: calc(var(--step) * -.55); }
 .col .head {
   position: absolute; left: 50%; top: calc((1 - var(--h)) * var(--staff) - .35rem);
   width: calc(.95rem * var(--w)); height: .72rem; border-radius: 50%; transform: translateX(-50%) rotate(-14deg);
@@ -175,16 +187,25 @@ main { position: relative; }
 .col.long .head { border-width: 2.5px; }
 .col.dotted .head::after { content: ""; position: absolute; right: -.45rem; top: .2rem; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
 .col .ch {
-  grid-row: 2; font-family: var(--body); font-weight: 400; font-size: clamp(1.9rem, 4.6vw, 3rem); line-height: 1.2;
-  color: var(--ink); position: relative; padding: 0 .04em;
+  grid-row: 2; font-family: var(--body); font-weight: 500; font-size: calc(var(--step) * .62); line-height: 1.2;
+  color: var(--fi, var(--ink)); position: relative; padding: 0 .04em;
 }
-.col.sp .ch { color: #cdbfa5; transform: scale(.62) translateY(.35em); }
+.col[data-finger="lp"], .col[data-finger="rp"] { --fi: var(--fi-p); }
+.col[data-finger="lr"], .col[data-finger="rr"] { --fi: var(--fi-r); }
+.col[data-finger="lm"], .col[data-finger="rm"] { --fi: var(--fi-m); }
+.col[data-finger="li"] { --fi: var(--fi-li); }
+.col[data-finger="ri"] { --fi: var(--fi-ri); }
+/* maiuscola: piccolo segno di Maiusc nel colore del mignolo che lo preme */
+.col[data-shift] .ch::before { content: "⇧"; position: absolute; left: -.45em; top: -.05em; font-size: .42em; font-weight: 700; color: var(--fi-p); }
+/* tasto morto (US): puntino sotto la lettera, due tasti per una nota */
+.col.dead .ch::after { content: ""; position: absolute; left: 50%; bottom: 0; width: .14em; height: .14em; margin-left: -.07em; border-radius: 50%; background: var(--fi-p); }
+.col.nokey .ch { color: var(--err); text-decoration: underline wavy; }
+.col.sp .ch { color: #b9aa8e; transform: scale(.62) translateY(.35em); }
 .col.done .head { background: var(--brass-deep); border-color: var(--brass-deep); }
-.col.done .ch { color: var(--ink-done); }
+.col.done .ch, .col.done[data-shift] .ch::before { color: var(--ink-done); }
 .col.current .head { border-color: var(--ink); background: var(--brass); transform: translateX(-50%) rotate(-14deg) scale(1.25); }
-.col.current .ch { color: var(--ink); font-weight: 600; }
+.col.current .ch { font-weight: 700; }
 .col.sp.current .ch { color: var(--ink); }
-
 /* segno sotto la lettera attiva: stesso colore del dito nelle mani e del tasto sulla tastiera.
    Con la guida del ritmo si riempie fino al momento di premere, poi resta pieno finché non premi. */
 .cue {
@@ -197,13 +218,21 @@ main { position: relative; }
 .cue[data-beat="now"] .cue-fill, .cue:not([data-beat]) .cue-fill { transform: none; }
 .cue[data-beat="now"] { box-shadow: 0 0 0 3px var(--ink); }
 .cue[data-kind="demo"] { box-shadow: 0 0 0 2px var(--ink-soft); }
+/* cerchio che si stringe sulla lettera da suonare: chiuso = adesso */
+.ring {
+  position: absolute; left: 50%; top: calc(var(--staff) + .3rem + var(--step) * .38); width: calc(var(--step) * .92); height: calc(var(--step) * .92);
+  border-radius: 50%; border: 3px solid var(--fc, var(--brass)); pointer-events: none; transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 1.5px #241a2540;
+}
+.ring[data-state="ready"] { border-style: dashed; opacity: .8; }
+.ring[data-state="now"] { border-width: 4px; box-shadow: 0 0 0 2px var(--ink); }
 .col.wrong .ch { color: var(--err); animation: nudge .32s var(--ease); }
 .col.wrong .head { border-color: var(--err); }
 @keyframes nudge { 25% { transform: translateX(-3px); } 60% { transform: translateX(2px); } }
 /* anteprima: la nota che suona si illumina */
 .col.sing .head { background: var(--ink); border-color: var(--ink); animation: sing .5s var(--ease); }
 @keyframes sing { 0% { transform: translateX(-50%) rotate(-14deg) scale(1.6); } }
-.next-phrase { margin: 0; color: var(--ink-soft); font-size: 1rem; text-align: right; letter-spacing: .02em; }
+.next-phrase { margin: 0; color: var(--ink-soft); font-variant-numeric: tabular-nums; font-size: 1rem; text-align: right; letter-spacing: .02em; }
 
 /* mani sotto la riga del testo: inchiostro sul foglio, il dito che suona ha il colore del segno e del tasto */
 .guide { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem; margin-top: .8rem; }
@@ -275,7 +304,7 @@ main { position: relative; }
 .key.rest .cap { color: #a99db0; font-size: clamp(.7rem, 1.4vw, .95rem); place-items: start center; padding-top: .3em; }
 .key.space .cap { font-size: clamp(.65rem, 1.1vw, .8rem); font-weight: 400; color: #a99db0; }
 .key[data-ch] { cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.bump { position: absolute; left: 50%; top: 58%; width: 22%; height: 3px; transform: translateX(-50%); border-radius: 2px; background: #cbbfcd; opacity: .8; pointer-events: none; }
+.bump { position: absolute; left: 50%; top: 80%; width: 22%; height: 3px; transform: translateX(-50%); border-radius: 2px; background: #cbbfcd; opacity: .8; pointer-events: none; }
 [data-finger="lp"], [data-finger="rp"] { --fc: var(--f-lp); }
 [data-finger="lr"], [data-finger="rr"] { --fc: var(--f-lr); }
 [data-finger="lm"], [data-finger="rm"] { --fc: var(--f-lm); }
@@ -349,8 +378,7 @@ body[data-state="done"] .instrument { opacity: .45; }
   .status { order: 4; margin: .4rem .2rem; font-size: .95rem; }
   .controls { order: 5; margin-top: .7rem; }
   .credits { order: 6; }
-  .melody { --step: min(calc((100vw - 3rem) / var(--n)), 2.6rem); --staff: 2.4rem; --cue-h: .45rem; min-height: 0; }
-  .col .ch { font-size: clamp(1.1rem, 5.6vw, 1.9rem); }
+  .score { --staff: 2.2rem; --cue-h: .45rem; }
   .col .head { width: calc(.6rem * var(--w)); height: .5rem; }
   .cue { margin-top: .15rem; box-shadow: 0 0 0 1.5px var(--ink); }
   .guide { grid-template-columns: 1fr auto; grid-template-areas: "hands label" "hands next"; gap: .1rem .6rem; }
@@ -370,7 +398,13 @@ body[data-state="done"] .instrument { opacity: .45; }
   .ph-name { white-space: nowrap; }
   .tempo { flex-wrap: wrap; row-gap: .2rem; }
   .presets button { padding: .35rem .45rem; }
-  .key { height: 40px; }
+  .key { height: 38px; }
+  .kb-layout-label { display: none; }
+  #btn-guide span, .brand-sub { display: none; }
+  .bar { flex-wrap: wrap; }
+  .kb-layout { margin-left: auto; }
+  .kb-layout button { padding: .25rem .45rem; font-size: .78rem; }
+  #btn-guide, #btn-mute { padding: .4rem .5rem; margin-left: 0; }
 }
 @media (max-width: 420px) {
   #mute-label { display: none; }
@@ -385,15 +419,15 @@ body[data-state="done"] .instrument { opacity: .45; }
   .head h1 { font-size: 1.75rem; }
   .meta { margin-top: .15rem; }
   .stand { padding: .55rem 2rem .4rem; }
-  .melody { --staff: 2.4rem; min-height: 0; }
-  .col .ch { font-size: 2.2rem; line-height: 1.1; }
+  .score { --staff: 2.3rem; }
   .picto-box { width: 205px; }
   .guide { margin-top: .75rem; }
   .status { margin: .3rem .2rem .3rem; min-height: 1.5em; }
   .controls .ghost, .controls .primary { padding: .45rem .75rem; }
   .tempo-unit { display: none; }
   .instrument { margin-top: .5rem; }
-  .key { height: 48px; }
+  .key { height: 42px; }
+  .cap { font-size: 1rem; padding-top: .15em; }
   .credits { margin-top: .6rem; }
 }
 
@@ -403,3 +437,126 @@ body[data-state="done"] .instrument { opacity: .45; }
   .kbdot-ring.hit { opacity: .9; }
 }
 .songs-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- Tastiera completa: numeri, segni, Maiusc, Bloc Maiusc, Invio, Tab ---------- */
+.key.fill { visibility: hidden; }
+.key.two .cap { display: grid; grid-template-rows: 1fr 1fr; place-items: center; padding: .12em 0; line-height: 1; font-size: clamp(.62rem, 1.15vw, .9rem); }
+.key.two .cap .up { opacity: .72; font-size: .85em; }
+.key.mod .cap { place-items: center; padding: 0; gap: .25em; grid-auto-flow: column; font-size: clamp(.5rem, .9vw, .74rem); font-weight: 600; color: #cbbfd0; }
+.key.mod .cap .sym { font-size: 1.35em; }
+.keyboard .key.mod[data-finger] .cap { background: linear-gradient(180deg, color-mix(in oklab, var(--fc) 14%, var(--cap-top)), color-mix(in oklab, var(--fc) 8%, var(--cap))); }
+.keyboard .key.mod.is-on .cap { background: var(--fc); color: #1b141f; }
+.keyboard .key.mod.is-warn .cap { background: #5a2433; color: #ffd9df; box-shadow: 0 0 0 2px var(--err); }
+.key.rest .cap { color: var(--cap-text); }
+@media (max-width: 720px) {
+  .key.mod .cap .word { display: none; }
+  .key.two .cap .up { display: none; }
+  .key.two .cap { grid-template-rows: 1fr; font-size: .78rem; }
+  .cap { font-size: .8rem; border-radius: 6px; }
+  .key.space .cap { font-size: .6rem; }
+}
+
+/* scia dell'indicatore: dal tasto di riposo del dito al tasto da premere, e ritorno */
+.kbdot-trail { stroke: var(--fc, var(--brass)); stroke-linecap: round; opacity: .55; }
+
+/* ---------- Scelta della tastiera ---------- */
+.kb-layout { display: inline-flex; align-items: center; gap: .15rem; padding: .15rem; border: 1px solid var(--line); border-radius: 10px; }
+.kb-layout-label { font-size: .8rem; color: var(--muted); margin: 0 .35rem 0 .4rem; }
+.kb-layout button { border: 0; background: transparent; border-radius: 8px; padding: .3rem .55rem; font-size: .85rem; color: var(--muted); font-weight: 600; }
+.kb-layout button[aria-checked="true"] { background: var(--brass); color: var(--brass-ink); }
+#btn-guide svg { width: 18px; height: 18px; }
+
+/* ---------- Tempo in percentuale ---------- */
+.tempo-unit b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.unit-long { display: none; }
+
+/* ---------- Frasi: con molte frasi una striscia di numeri che scorre ---------- */
+.phrases.many { min-width: 0; overflow-x: auto; scrollbar-width: thin; padding-bottom: .2rem; scroll-behavior: smooth; }
+.phrases.many li { flex: none; }
+.phrases.many button { min-width: 2.4rem; padding: .3rem .4rem .35rem; text-align: center; font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) { .phrases.many { max-width: none; } .phrases.many li { flex: none; } .phrases.many button { width: 2.4rem; } }
+
+/* ---------- Brani non disponibili sulla tastiera scelta ---------- */
+.s-avail { font-size: .82rem; color: var(--err-soft); }
+.s-avail:empty { display: none; }
+.song.off { opacity: .6; cursor: not-allowed; }
+
+/* ---------- Riepilogo: prima la precisione, poi la velocità ---------- */
+.path { display: grid; gap: .8rem; margin: 0 0 1.1rem; max-width: 40rem; }
+.path-label { margin: 0 0 .3rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.path-note { margin: .3rem 0 0; color: var(--ink-soft); font-size: .92rem; }
+.path-bar { position: relative; height: .7rem; border-radius: 999px; background: #e3d6bd; }
+.path-fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--brass-deep); }
+.path-row.ok .path-fill { background: #3d8a5a; }
+.path-bar .mark { position: absolute; top: -.25rem; bottom: -.25rem; width: 2px; margin-left: -1px; background: var(--ink); }
+.path-bar .mark::after { content: attr(data-v); position: absolute; top: 100%; left: 50%; transform: translateX(-50%); font-size: .72rem; color: var(--ink-soft); padding-top: .1rem; }
+
+/* ---------- Guida iniziale ---------- */
+.intro { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 1rem; background: #0b080dcc; backdrop-filter: blur(3px); }
+.intro-box {
+  width: min(44rem, 100%); max-height: calc(100vh - 2rem); overflow: auto; background: var(--paper); color: var(--ink);
+  border-radius: 18px; padding: clamp(1rem, 3vw, 1.8rem); box-shadow: 0 30px 60px -20px #000;
+}
+.intro-step { margin: 0; color: var(--ink-soft); font-size: .85rem; letter-spacing: .04em; }
+.intro h2 { font-family: var(--display); font-weight: 600; font-size: clamp(1.5rem, 4vw, 2.1rem); margin: .2rem 0 .6rem; line-height: 1.15; }
+.intro h2:focus { outline: none; }
+.intro-body p { margin: 0 0 .6rem; max-width: 60ch; }
+.intro-body .intro-slow { font-weight: 700; border-left: 4px solid var(--brass-deep); padding-left: .7rem; }
+.intro-sample { font-size: 2.2rem; font-weight: 600; letter-spacing: .04em; margin: .2rem 0 .6rem !important; }
+.intro-sample b[data-finger="lp"], .intro-sample b[data-finger="rp"] { color: var(--fi-p); }
+.intro-sample b[data-finger="lr"], .intro-sample b[data-finger="rr"] { color: var(--fi-r); }
+.intro-sample b[data-finger="lm"], .intro-sample b[data-finger="rm"] { color: var(--fi-m); }
+.intro-sample b[data-finger="li"] { color: var(--fi-li); }
+.intro-sample b[data-finger="ri"] { color: var(--fi-ri); }
+.intro-kb { margin: .4rem 0 .8rem; pointer-events: none; }
+.intro-kb .keyboard { padding: 6px; border-radius: 12px; }
+.intro-kb .key { height: clamp(24px, 4vw, 36px); padding: 2px; }
+.intro-kb .cap { inset: 2px; font-size: clamp(.55rem, 1.2vw, .8rem); border-radius: 5px; }
+.intro-kb .key.mod .cap .word { display: none; }
+/* scheda 1: colori pieni su tutti i tasti */
+.intro[data-card="colors"] .intro-kb .key[data-finger] .cap { background: var(--fc); color: #1b141f; }
+/* scheda 2: solo la fila di casa e lo Spazio */
+.intro[data-card="home"] .intro-kb .key .cap { opacity: .35; }
+.intro[data-card="home"] .intro-kb .key.home .cap { opacity: 1; background: var(--fc); color: #1b141f; box-shadow: 0 0 0 2px #fff6; }
+/* scheda 3: un tasto acceso, gli altri tenui */
+.intro[data-card="look"] .intro-kb .key .cap { opacity: .55; }
+.intro[data-card="look"] .intro-kb .key.lit .cap { opacity: 1; background: var(--fc); color: #1b141f; box-shadow: 0 0 0 3px #fff8; }
+.intro-dots { display: flex; gap: .35rem; justify-content: center; margin-bottom: .8rem; }
+.intro-dots i { width: .5rem; height: .5rem; border-radius: 50%; background: #cdbfa5; }
+.intro-dots i.on { background: var(--ink); }
+.intro-actions { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.intro-actions .spacer { flex: 1; }
+.intro-actions .link-btn { color: var(--ink-soft); font-size: .95rem; }
+.intro-actions .ghost { color: var(--ink); border-color: #b9a888; }
+/* Maiusc da premere o in ascolto: acceso come gli altri tasti (vince sul colore tenue dei modificatori) */
+.keyboard .key.mod.is-next .cap, .keyboard .key.mod.is-demo .cap { background: var(--fc); color: #1b141f; }
+.keyboard .key.mod.is-demo .cap { transform: translateY(3px); }
+.keyboard .key.mod.is-hit .cap { transform: translateY(2px); box-shadow: 0 1px 2px #0009, 0 0 0 3px color-mix(in oklab, var(--fc) 55%, transparent); }
+.path-note { margin-top: 1.15rem; }
+
+/* con molte frasi i numeri restano sulla riga del titolo e scorrono, invece di andare a capo */
+@media (min-width: 721px) {
+  .head { flex-wrap: nowrap; }
+  .piece { flex: 1 1 auto; }
+  .scope { flex: 0 1 auto; min-width: 0; max-width: 48%; }
+}
+/* Schermi larghi (1920x1080): più spazio in orizzontale, comandi su una riga, tutto in vista */
+@media (min-width: 1500px) {
+  main { max-width: 1340px; }
+  .picto-box { width: 230px; }
+  .key { height: 56px; }
+}
+.scope-all { white-space: nowrap; }
+.phrases { position: relative; }
+.scope-all { flex: none; }
+
+/* oltre 8 frasi: «Brano intero» + menu «Frase 3 di 12» con frecce, sempre su una riga */
+.phrase-pick { display: inline-flex; align-items: center; gap: .25rem; }
+.phrase-pick select {
+  font: inherit; font-size: .86rem; font-variant-numeric: tabular-nums; color: var(--text); background: var(--night-2);
+  border: 1px solid var(--line); border-radius: 10px; padding: .45rem .5rem; max-width: 16rem;
+}
+.phrase-pick select.alone { border-color: var(--brass); font-weight: 600; }
+.scope .ph-step { display: grid; place-items: center; min-width: 0; width: 2.2rem; height: 2.2rem; padding: 0; }
+.scope .ph-step:disabled { opacity: .35; cursor: default; }
+.ph-step svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
