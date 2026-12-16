@@ -18,7 +18,7 @@ import { loadHands, disposeHands, FINGER_OF } from './hands.js';
 import { Motion, Track, HOVER } from './choreo.js';
 import {
   CAMERAS, CAMERA_IDS, SKINS, SKIN_IDS, STYLES, STYLE_IDS, NAIL_MODES, NAIL_PRESETS, OPACITY_MIN, ACTIVE_OPACITY,
-  HAIR_COLOR_IDS, applyStyle, styleOf, cleanView, defaultView,
+  HAIR_COLOR_IDS, STAGE_THEMES, applyStyle, styleOf, cleanView, suonaView,
 } from './settings.js';
 import { HAIR_COLORS, HAIR_SHELLS } from './body.js';
 
@@ -31,13 +31,7 @@ const PAD = new THREE.Vector3(0, 0.0058, 0.0035);   // dalla superficie del tast
 const smooth01 = (u) => { u = Math.min(1, Math.max(0, u)); return u * u * (3 - 2 * u); };
 const nowS = () => performance.now() / 1000;
 
-/** Luci e colori della scena per ogni palco di Suona (body[data-stage]). */
-const STAGES = {
-  classica: { plate: '#241d29', cap: '#3a3141', key: '#fff1e0', rim: '#c9b8ff', sky: '#fff3e6' },
-  pop: { plate: '#2b1520', cap: '#472a39', key: '#ffe7da', rim: '#ff9a7a', sky: '#fff0e8' },
-  elettronica: { plate: '#0a1019', cap: '#18243a', key: '#e6f4ff', rim: '#43e0ff', sky: '#dff4ff' },
-  popolare: { plate: '#2a1610', cap: '#3f2b25', key: '#fff4e0', rim: '#86a6e8', sky: '#fff6e8' },
-};
+const STAGES = STAGE_THEMES;
 
 /** La grafica 3D si può usare? (contesto WebGL creabile) */
 /** three.js r187 disegna solo con WebGL2; il contesto di prova si rilascia subito. */
@@ -69,14 +63,14 @@ export class Hands3D {
     return h;
   }
 
-  constructor(box, { layoutId = 'it', log = [], clock = () => null, look = null, mode = 'specchio', onSlow = null, guardFps = true, base = 'assets/mani/', label = null } = {}) {
+  constructor(box, { layoutId = 'it', log = [], clock = () => null, look = null, mode = 'avanti', onSlow = null, guardFps = true, base = 'assets/mani/', label = null } = {}) {
     this.label = label;
     this.box = box;
     this.layoutId = layoutId;
     this.log = log;
     this.clock = clock;
-    this.look = cleanView({ ...defaultView(), ...(look || {}) });
-    this.mode = mode === 'avanti' ? 'avanti' : 'specchio';
+    this.look = cleanView({ ...suonaView(), ...(look || {}) }, suonaView());
+    this.mode = mode === 'specchio' ? 'specchio' : 'avanti';
     this.onSlow = onSlow;
     this.guardFps = guardFps;
     this.base = base;
@@ -452,7 +446,7 @@ export class Hands3D {
   }
 
   setLook(look) {
-    this.look = cleanView({ ...this.look, ...look });
+    this.look = cleanView({ ...this.look, ...look }, suonaView());
     this._fit();
   }
 
@@ -719,7 +713,7 @@ export class Hands3D {
  * spiegazione, opacità, pelle, smalto, peli, corporatura. onChange(look) a ogni modifica.
  */
 export function buildLookPanel(el, look, onChange) {
-  let v = cleanView({ ...defaultView(), ...(look || {}) });
+  let v = cleanView({ ...suonaView(), ...(look || {}) }, suonaView());
   el.innerHTML = `
     <div class="hp-row"><label>Inquadratura <select data-k="cam">${CAMERA_IDS.map((c) => `<option value="${c}">${CAMERAS[c].label}</option>`).join('')}</select></label>
       <small data-d="cam"></small></div>
@@ -745,7 +739,7 @@ export function buildLookPanel(el, look, onChange) {
     q('[data-k="hairc"]').value = v.hair.color;
     q('[data-k="build"]').value = Math.round(v.build * 100);
   };
-  const change = (next) => { v = cleanView(next); sync(); onChange(JSON.parse(JSON.stringify(v))); };
+  const change = (next) => { v = cleanView(next, suonaView()); sync(); onChange(JSON.parse(JSON.stringify(v))); };
   q('[data-k="cam"]').addEventListener('change', (e) => change({ ...v, cam: e.target.value }));
   q('[data-k="style"]').addEventListener('change', (e) => change(applyStyle(v, e.target.value)));
   q('[data-k="opacity"]').addEventListener('input', (e) => change({ ...v, opacity: Number(e.target.value) / 100 }));
@@ -757,7 +751,7 @@ export function buildLookPanel(el, look, onChange) {
   q('[data-k="hairc"]').addEventListener('change', (e) => change({ ...v, hair: { ...v.hair, color: e.target.value } }));
   q('[data-k="build"]').addEventListener('input', (e) => change({ ...v, build: Number(e.target.value) / 100 }));
   sync();
-  return { set(next) { v = cleanView({ ...v, ...next }); sync(); } };
+  return { set(next) { v = cleanView({ ...v, ...next }, suonaView()); sync(); } };
 }
 
 window.DDSuona = Object.assign(window.DDSuona || {}, { Hands3D, buildHandsLookPanel: buildLookPanel, webglAvailable });

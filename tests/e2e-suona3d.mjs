@@ -32,8 +32,11 @@ function check(cond, msg) { if (cond) console.log('  ok  ' + msg); else { failur
 const browser = await chromium.launch(launchOptions(['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required']));
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 
-/** Apre Suona con le mani 3D (o come chiede `force`), guida già vista; guard = controllo dei fotogrammi acceso. */
-async function open({ viewport = { width: 1366, height: 768 }, force = '3d', guard = false, seed = { v: 2, guide: true }, url = PAGE, reduced = false, noWebgl = false, wait = true, route = null, allow404 = null } = {}) {
+/** Apre Suona con le mani 3D (o come chiede `force`), guida già vista; guard = controllo dei fotogrammi acceso.
+ * I blocchi storici partono da «Specchio» e «Davanti» scelti a mano (i predefiniti di prima); il blocco «Predefiniti»
+ * prova quelli nuovi (Avanti di una nota, Dall'alto) e la migrazione delle preferenze vecchie. */
+const OLD = { v: 2, on: true, mode: 'specchio', look: { cam: 'attuale' } };
+async function open({ viewport = { width: 1366, height: 768 }, force = '3d', guard = false, seed = { v: 2, guide: true, hands: OLD, settings: true }, url = PAGE, reduced = false, noWebgl = false, wait = true, route = null, allow404 = null } = {}) {
   const ctx = await browser.newContext({ viewport, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   if (route) await route(ctx);
   await ctx.addInitScript(([f, g, k, s, nw]) => {
@@ -496,6 +499,34 @@ console.log('Review: ascolto che non si interrompe, caricamenti falliti, memoria
   const st = await page.textContent('#status');
   check(!/accese/.test(st) && /grafica 3D/.test(st), `senza WebGL il click spiega il perché: «${st}»`);
   await ctx.close();
+}
+
+// ====================== Predefiniti: Dall'alto e Avanti di una nota; migrazione delle preferenze vecchie ======================
+console.log('Predefiniti nuovi e migrazione');
+{
+  const { page, ctx, errors } = await open({ force: '', seed: { v: 2, guide: true } });
+  const d = await H(page, () => ({ mode: DDSuonaApp.hands3d.mode, cam: DDSuonaApp.hands3d.look.cam, style: DDSuonaApp.hands3d.look.style }));
+  check(d.mode === 'avanti' && d.cam === 'piombo' && d.style === 'sagoma', `primo accesso: Avanti di una nota, Dall'alto, Sagoma (${JSON.stringify(d)})`);
+  await page.click('#btn-hands');
+  await page.waitForSelector('#hp-look select');
+  const ui = await H(page, () => ({ checked: document.querySelector('[data-hmode][aria-checked="true"]').dataset.hmode, cam: document.querySelector('#hp-look [data-k="cam"]').value,
+    desc: document.getElementById('hp-mode-d').textContent, first: document.querySelector('[data-hmode]').dataset.hmode }));
+  check(ui.checked === 'avanti' && ui.first === 'avanti' && ui.cam === 'piombo' && /prima di te/.test(ui.desc), `pannello Mani: Avanti per primo e scelto, inquadratura Dall'alto (${JSON.stringify(ui)})`);
+  // Avanti dal primo accesso: prima che tu scriva, l'indice sinistro mostra la F
+  const demo = await H(page, () => DDSuonaApp.state.fx.some((e) => e.kind === 'demo' && e.three && e.finger === 'li'));
+  check(demo, 'Avanti: la prima nota (F) si vede suonata dalle mani prima di scriverla');
+  check(errors.length === 0, `nessun errore${errors.length ? ': ' + errors.join(' | ') : ''}`);
+  await ctx.close();
+  // preferenze salvate prima con i vecchi predefiniti (nessuna traccia di scelta): passano ai nuovi, il resto resta
+  const m = await open({ force: '', seed: { v: 2, guide: true, hands: { on: true, mode: 'specchio', look: { cam: 'attuale', skin: 't5' } } } });
+  const mv = await H(m.page, () => ({ mode: DDSuonaApp.hands3d.mode, cam: DDSuonaApp.hands3d.look.cam, skin: DDSuonaApp.hands3d.look.skin }));
+  check(mv.mode === 'avanti' && mv.cam === 'piombo' && mv.skin === 't5', `preferenze vecchie migrate: ${JSON.stringify(mv)}`);
+  await m.ctx.close();
+  // scelte fatte dopo la migrazione (v: 2): restano
+  const k = await open({ force: '', seed: { v: 2, guide: true, hands: OLD } });
+  const kv = await H(k.page, () => ({ mode: DDSuonaApp.hands3d.mode, cam: DDSuonaApp.hands3d.look.cam }));
+  check(kv.mode === 'specchio' && kv.cam === 'attuale', `Specchio e Davanti scelti a mano restano: ${JSON.stringify(kv)}`);
+  await k.ctx.close();
 }
 
 // ====================== 1920x1080 ======================

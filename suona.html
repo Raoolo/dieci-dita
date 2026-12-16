@@ -57,14 +57,12 @@
   <main>
     <div class="head">
       <div class="piece">
-        <div class="piece-row">
-          <h1 id="piece-title">Passi di casa</h1>
-          <button id="btn-songs" class="ghost songs-btn" aria-expanded="false" aria-controls="catalog">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11M4 12h11M4 18h7"/><path d="M19 5v10"/><circle cx="17" cy="16" r="2.2"/></svg>
-            <span>Tutti i brani</span>
-          </button>
-        </div>
+        <h1 id="piece-title">Passi di casa</h1>
         <p id="piece-meta" class="meta"></p>
+        <button id="btn-songs" class="ghost songs-btn" aria-expanded="false" aria-controls="catalog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11M4 12h11M4 18h7"/><path d="M19 5v10"/><circle cx="17" cy="16" r="2.2"/></svg>
+          <span>Tutti i brani</span>
+        </button>
       </div>
       <div class="scope" role="group" aria-label="Cosa suonare">
         <button id="scope-all" class="scope-all" data-scope="all" aria-pressed="true">Brano intero</button>
@@ -82,17 +80,77 @@
     </div>
 
     <section id="play" class="play" aria-label="Leggio">
-      <!-- prima barra: ascolto e modi di gioco; seconda barra: tutto il tempo, pausa e ricomincia -->
+      <!-- una riga di comandi: ascolto, pausa, ricomincia, tempo attuale; il resto nel pannello Impostazioni.
+           In schermo intero resta solo una piccola barra: titolo, tempo, pausa, uscita. -->
       <div class="controls toolbar" role="toolbar" aria-label="Comandi del brano">
-        <span class="listen-group">
-          <button id="btn-listen" class="primary listen">
-            <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-play"><path d="M8 5.5v13l10-6.5z"/></svg>
-            <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-stop"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
-            <span>Ascolta il brano</span>
+        <b id="fs-title" class="fs-title" aria-hidden="true"></b>
+        <button id="btn-listen" class="primary listen">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-play"><path d="M8 5.5v13l10-6.5z"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-stop"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
+          <span>Ascolta il brano</span>
+        </button>
+        <span class="run-actions">
+          <button id="btn-pause" class="ghost" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-pause"><path d="M8 5v14M16 5v14"/></svg>
+            <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-resume"><path d="M8 5.5v13l10-6.5z"/></svg><span>Pausa</span>
           </button>
-          <span class="listen-at" role="radiogroup" aria-label="A che tempo ascoltare">
+          <button id="btn-restart" class="ghost">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/></svg><span>Ricomincia</span>
+          </button>
+        </span>
+        <span class="tempo tempo-now" role="group" aria-labelledby="tempo-label">
+          <span id="tempo-label" class="tempo-label">Tempo</span>
+          <span id="tempo-live" class="tempo-live" role="status" aria-live="off">
+            <b id="tl-pct" class="tl-pct">55%</b>
+            <span class="tl-bar" aria-hidden="true"><i id="tl-fill" class="tl-fill"></i><em class="tl-goal"></em></span>
+            <span id="tl-wpm" class="tl-wpm"></span>
+          </span>
+          <span class="stepper">
+            <button id="pct-down" class="step" aria-label="Più lento del 5%">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>
+            </button>
+            <span class="pct-box"><input id="pct" type="number" min="25" max="200" step="1" value="100" inputmode="numeric"
+                   aria-label="Tempo in percentuale del brano" aria-describedby="tempo-read"><span aria-hidden="true">%</span></span>
+            <button id="pct-up" class="step" aria-label="Più veloce del 5%">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg>
+            </button>
+          </span>
+          <span id="tempo-read" class="tempo-read"></span>
+        </span>
+        <span class="spacer"></span>
+        <button id="btn-settings" class="ghost toggle" aria-expanded="false" aria-controls="settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+          <span>Impostazioni</span>
+        </button>
+        <button id="btn-hands" class="ghost toggle" aria-expanded="false" aria-controls="hands-panel">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10V4.5a1.5 1.5 0 0 1 3 0V11"/><path d="M14 10.5V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7-2.6 0-4-1.4-5.4-3.6L4 13.6a1.5 1.5 0 0 1 2.5-1.6L8 14"/></svg>
+          <span>Mani</span>
+        </button>
+        <button id="btn-full" class="ghost" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-full"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-exit"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>
+          <span id="full-label">Schermo intero</span>
+        </button>
+      </div>
+
+      <!-- pannello Impostazioni: ascolto, modo del tempo, modi di gioco; aperto o chiuso si ricorda -->
+      <div id="settings" class="settings hidden" role="group" aria-label="Impostazioni del brano">
+        <span class="set-group">
+          <span class="set-label" id="listen-at-l">Ascolto</span>
+          <span class="listen-at" role="radiogroup" aria-labelledby="listen-at-l">
             <button type="button" role="radio" data-listen="brano" aria-checked="true" aria-label="Ascolta al tempo del brano">100%</button>
             <button type="button" role="radio" data-listen="mio" aria-checked="false">Al mio tempo</button>
+          </span>
+        </span>
+        <span class="set-group">
+          <span class="set-label" id="tempo-mode-l">Tempo</span>
+          <span class="tempo-mode" role="radiogroup" aria-labelledby="tempo-mode-l">
+            <button type="button" role="radio" data-tempo="segui" aria-checked="true">Segue te</button>
+            <button type="button" role="radio" data-tempo="fisso" aria-checked="false">Tempo fisso</button>
+          </span>
+          <span class="presets">
+            <button id="preset-rec" type="button" class="preset" aria-pressed="false"></button>
+            <button id="preset-goal" type="button" class="preset" aria-pressed="false"></button>
           </span>
         </span>
         <span class="modes" role="group" aria-label="Modi di gioco">
@@ -113,50 +171,7 @@
             <span>Consigli del maestro</span>
           </button>
         </span>
-        <span class="spacer"></span>
-        <button id="btn-hands" class="ghost toggle" aria-expanded="false" aria-controls="hands-panel">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10V4.5a1.5 1.5 0 0 1 3 0V11"/><path d="M14 10.5V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7-2.6 0-4-1.4-5.4-3.6L4 13.6a1.5 1.5 0 0 1 2.5-1.6L8 14"/></svg>
-          <span>Mani</span>
-        </button>
-      </div>
-      <div class="tempo-row">
-        <div class="tempo" role="group" aria-labelledby="tempo-label">
-          <span id="tempo-label" class="tempo-label">Tempo</span>
-          <span class="tempo-mode" role="radiogroup" aria-label="Come va il tempo">
-            <button type="button" role="radio" data-tempo="segui" aria-checked="true">Segue te</button>
-            <button type="button" role="radio" data-tempo="fisso" aria-checked="false">Tempo fisso</button>
-          </span>
-          <span id="tempo-live" class="tempo-live" role="status" aria-live="off">
-            <b id="tl-pct" class="tl-pct">55%</b>
-            <span class="tl-bar" aria-hidden="true"><i id="tl-fill" class="tl-fill"></i><em class="tl-goal"></em></span>
-            <span id="tl-wpm" class="tl-wpm"></span>
-          </span>
-          <span class="stepper">
-            <button id="pct-down" class="step" aria-label="Più lento del 5%">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>
-            </button>
-            <span class="pct-box"><input id="pct" type="number" min="25" max="200" step="1" value="100" inputmode="numeric"
-                   aria-label="Tempo in percentuale del brano" aria-describedby="tempo-read"><span aria-hidden="true">%</span></span>
-            <button id="pct-up" class="step" aria-label="Più veloce del 5%">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg>
-            </button>
-          </span>
-          <span id="tempo-read" class="tempo-read"></span>
-          <span class="presets">
-            <button id="preset-rec" type="button" class="preset" aria-pressed="false"></button>
-            <button id="preset-goal" type="button" class="preset" aria-pressed="false"></button>
-          </span>
-        </div>
         <p id="mode-note" class="mode-note"></p>
-        <span class="run-actions">
-          <button id="btn-pause" class="ghost" aria-pressed="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-pause"><path d="M8 5v14M16 5v14"/></svg>
-            <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-resume"><path d="M8 5.5v13l10-6.5z"/></svg><span>Pausa</span>
-          </button>
-          <button id="btn-restart" class="ghost">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/></svg><span>Ricomincia</span>
-          </button>
-        </span>
       </div>
 
       <p id="status" class="status" role="status" aria-live="polite"></p>
@@ -206,8 +221,8 @@
             <p id="hp-why" class="hp-why"></p>
             <div class="hp-row" role="radiogroup" aria-labelledby="hp-mode-l">
               <span id="hp-mode-l" class="hp-label">Mentre scrivi</span>
-              <button type="button" role="radio" data-hmode="specchio" aria-checked="true">Specchio</button>
-              <button type="button" role="radio" data-hmode="avanti" aria-checked="false">Avanti di una nota</button>
+              <button type="button" role="radio" data-hmode="avanti" aria-checked="true">Avanti di una nota</button>
+              <button type="button" role="radio" data-hmode="specchio" aria-checked="false">Specchio</button>
             </div>
             <small id="hp-mode-d" class="hp-desc"></small>
             <p id="hp-look-note" class="hp-why"></p>
@@ -268,6 +283,7 @@
     </section>
 
 
+  </main>
     <footer class="credits">
       <p id="credits-songs"></p>
       <p>Pianoforte: <a href="samples/README.md">Salamander Grand Piano</a>, Yamaha C5 registrato da Alexander Holm,
@@ -277,7 +293,6 @@
         Caratteri: Bodoni Moda, Atkinson Hyperlegible Next, Fredoka e Chakra Petch (SIL Open Font License).</p>
       <p id="lyrics-credit" class="lyrics-credit hidden"></p>
     </footer>
-  </main>
 
   <div id="intro" class="intro hidden" role="dialog" aria-modal="true" aria-labelledby="intro-title">
     <div class="intro-box">

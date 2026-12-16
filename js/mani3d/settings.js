@@ -76,23 +76,34 @@ export function styleOf(view) {
   return { labels: !!st.labels, rimBoost: st.rimBoost || 0, fingerTint: st.fingerTint || 0 };
 }
 
-/** Predefinito (scelta di Raul): inquadratura «Davanti», stile «Sagoma». */
 export const HAIR_COLOR_IDS = ['auto', 'castani', 'neri', 'biondi', 'rossi', 'grigi'];
 
-/** Predefinito: nessun pelo, corporatura come il modello (0). */
+/** Predefinito della pagina di prova mani3d.html: inquadratura «Davanti», stile «Sagoma», nessun pelo, corporatura 0. */
 export function defaultView() {
   return applyStyle({ cam: 'attuale', skin: 't3', nail: { mode: 'nessuno', color: NAIL_PRESETS[0] },
     hair: { amount: 0, color: 'auto' }, build: 0 }, 'sagoma');
 }
+/** Predefinito dentro Suona (scelta di Raul, dicembre 2026): inquadratura «Dall'alto», stile «Sagoma». */
+export function suonaView() {
+  return { ...defaultView(), cam: 'piombo' };
+}
+
+/** Luci e colori della tastiera 3D per ogni palco di Suona (body[data-stage]): gioco e animazione iniziale. */
+export const STAGE_THEMES = {
+  classica: { plate: '#241d29', cap: '#3a3141', key: '#fff1e0', rim: '#c9b8ff', sky: '#fff3e6' },
+  pop: { plate: '#2b1520', cap: '#472a39', key: '#ffe7da', rim: '#ff9a7a', sky: '#fff0e8' },
+  elettronica: { plate: '#0a1019', cap: '#18243a', key: '#e6f4ff', rim: '#43e0ff', sky: '#dff4ff' },
+  popolare: { plate: '#2a1610', cap: '#3f2b25', key: '#fff4e0', rim: '#86a6e8', sky: '#fff6e8' },
+};
+
 export function defaultSettings() {
   return { split: false, views: [defaultView(), { ...defaultView(), cam: 'piombo' }] };
 }
 
 const isHex = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
 
-/** Corregge una vista letta dal disco: valori ignoti tornano al predefinito, l'opacità resta in 0,35..1. */
-export function cleanView(v) {
-  const d = defaultView();
+/** Corregge una vista letta dal disco: valori ignoti tornano al predefinito d, l'opacità resta in 0,35..1. */
+export function cleanView(v, d = defaultView()) {
   if (!v || typeof v !== 'object') return d;
   const op = Number(v.opacity);
   const style = STYLE_IDS.includes(v.style) ? v.style : d.style;

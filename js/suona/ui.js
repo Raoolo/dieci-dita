@@ -574,7 +574,9 @@
       r.piece.phrases.forEach((p, i) => {
         const li = document.createElement('li');
         li.innerHTML = '<button type="button"><span class="ph-name"></span><span class="ph-bar"><i></i></span></button>';
-        li.querySelector('.ph-name').textContent = many ? String(i + 1) : `Frase ${i + 1}`;
+        // «Frase» si nasconde alla vista quando lo spazio è poco (testata su una riga), ma resta nel testo
+        if (many) li.querySelector('.ph-name').textContent = String(i + 1);
+        else li.querySelector('.ph-name').innerHTML = `<span class="ph-word">Frase </span>${i + 1}`;
         li.firstChild.dataset.scope = String(i);
         ol.appendChild(li);
       });
@@ -1408,6 +1410,7 @@
     const s = S.run.summary({ bpm: S.bpm });
     const prev = D.previousOfScope(S.history, s);
     S.history.push(s);
+    if (fsActive()) exitFs();
     show('play', false);
     if (document.body.dataset.view === 'catalog') S.viewBefore = 'results';   // si vede chiudendo il catalogo
     else show('results', true);
@@ -1641,6 +1644,10 @@
     if (document.body.dataset.view === 'catalog') { e.preventDefault(); openSongs(false); return; }
     if (closeAsk()) { e.preventDefault(); $('kb-ask-no').click(); return; }
     if (!$('hands-panel').classList.contains('hidden')) { e.preventDefault(); openHandsPanel(false); return; }
+    // schermo intero: Esc esce e basta (il giro non va in pausa). Se il browser ha già usato Esc per uscire e la
+    // passa anche alla pagina, quell'Esc non mette in pausa.
+    if (fsActive()) { e.preventDefault(); exitFs(); return; }
+    if (performance.now() - FS.exitedAt < 400) { e.preventDefault(); return; }
     const r = S.run;
     if (!r || r.done) return;
     e.preventDefault();
@@ -1655,7 +1662,7 @@
 
   // ---------- Pulsanti ----------
   document.addEventListener('click', (e) => {
-    const b = e.target.closest('.controls button, .tempo-row button, .scope button, #btn-mute, .kb-layout button');
+    const b = e.target.closest('.controls button, .settings button, .scope button, #btn-mute, .kb-layout button');
     if (!b || e.detail === 0) return;
     const r = S.run;
     if (!r || r.done || r.paused || document.activeElement === $('pct')) return;
@@ -1934,6 +1941,7 @@
     const g = S.song;
     applyStage();
     $('piece-title').textContent = g.title;
+    $('fs-title').textContent = g.title;
     document.title = `Suona «${g.title}» · Dieci dita`;
     const meta = $('piece-meta');
     meta.innerHTML = '';
@@ -2270,6 +2278,8 @@
     'btn-lyrics': 'Scrivi le parole vere della canzone: la prima lettera di ogni sillaba suona la nota.',
     'btn-maestro': 'Ogni tanto una nota a margine del leggio con un consiglio su mani, dita e tempo.',
     'btn-hands': 'Scegli come vedere le mani: in 3D o sulla tastiera piatta, e il loro aspetto.',
+    'btn-settings': 'Ascolto, modo del tempo e modi di gioco. Il pannello resta aperto o chiuso come lo lasci.',
+    'btn-full': 'Solo spartito e tastiera, a tutto schermo. Esc per uscire.',
     'tempo-segui': 'Il tempo parte dal consigliato e si adatta alla tua velocità: all\'inizio conta prendere le lettere giuste.',
     'tempo-fisso': 'Scegli tu la percentuale del brano: il tempo resta quello per tutto il giro.',
     'btn-pause': 'Ferma il giro; riprendi da dove eri con lo stesso pulsante o con Esc.',
@@ -2314,6 +2324,7 @@
     const targets = {
       'btn-listen': $('btn-listen'), 'btn-scroll': $('btn-scroll'), 'btn-pianist': $('btn-pianist'), 'btn-lyrics': $('btn-lyrics'),
       'btn-maestro': $('btn-maestro'), 'btn-hands': $('btn-hands'), 'btn-pause': $('btn-pause'), 'btn-restart': $('btn-restart'),
+      'btn-settings': $('btn-settings'), 'btn-full': $('btn-full'),
       'listen-brano': document.querySelector('[data-listen="brano"]'), 'listen-mio': document.querySelector('[data-listen="mio"]'),
       'tempo-segui': document.querySelector('[data-tempo="segui"]'), 'tempo-fisso': document.querySelector('[data-tempo="fisso"]'),
     };
@@ -2340,6 +2351,79 @@
     tipEl.addEventListener('pointerdown', () => tipHide());     // un clic sulla spiegazione la chiude, non resta d'intralcio
     addEventListener('scroll', () => tipHide(), { passive: true });
   }
+
+  // ---------- Pannello Impostazioni e schermo intero ----------
+  // Impostazioni: ascolto, modo del tempo, modi di gioco. Chiuso di default (così spartito e tastiera stanno nello
+  // schermo); aperto o chiuso si ricorda. I test lo aprono con window.DD_SETTINGS_FORCE = 'open'.
+  function setSettings(on, { save = true } = {}) {
+    S.settingsOpen = !!on;
+    show('settings', S.settingsOpen);
+    $('btn-settings').setAttribute('aria-expanded', String(S.settingsOpen));
+    if (save) store.setSettingsOpen(S.settingsOpen);
+    queueLink();
+  }
+  $('btn-settings').addEventListener('click', () => setSettings(!S.settingsOpen));
+  // Schermo intero sul leggio (#play) con la Fullscreen API; se manca o il browser rifiuta, ripiego CSS (il leggio
+  // copre la finestra). Esc esce in entrambi i casi senza mettere in pausa; la pausa resta Esc fuori dallo schermo
+  // intero, o il pulsante Pausa nella barra.
+  const FS = { css: false, exitedAt: -1e9 };
+  function fsActive() { return FS.css || (!!document.fullscreenElement && document.fullscreenElement === $('play')); }
+  function renderFs() {
+    const on = fsActive();
+    if (on) document.body.dataset.fs = FS.css ? 'css' : 'api'; else delete document.body.dataset.fs;
+    // il campo che riceve i tasti deve stare dentro l'elemento a schermo intero, altrimenti non prende il fuoco
+    const home = on ? $('play') : document.body;
+    if (catcher.parentNode !== home) home.appendChild(catcher);
+    // fuori dal leggio niente deve prendere il fuoco: nel ripiego CSS la pagina resta sotto, con Tab ci si finirebbe
+    // (solo ciò che rendiamo inerte noi si riattiva: l'animazione iniziale gestisce i suoi)
+    if (on && !FS.inerted) {
+      const play = $('play');
+      FS.inerted = [document.querySelector('header.site'), document.querySelector('footer'),
+        ...[...(play.parentNode ? play.parentNode.children : [])].filter((c) => c !== play && c.tagName !== 'SCRIPT')]
+        .filter((el, i, all) => el && !el.inert && all.indexOf(el) === i);
+      for (const el of FS.inerted) el.inert = true;
+    } else if (!on && FS.inerted) {
+      for (const el of FS.inerted) el.inert = false;
+      FS.inerted = null;
+    }
+    $('btn-full').setAttribute('aria-pressed', String(on));
+    $('full-label').textContent = on ? 'Esci' : 'Schermo intero';
+    $('btn-full').setAttribute('aria-label', on ? 'Esci dallo schermo intero' : 'Schermo intero');
+    if (on && !$('hands-panel').classList.contains('hidden')) openHandsPanel(false);
+    queueLink();
+  }
+  async function enterFs() {
+    if (fsActive() || document.body.dataset.view === 'catalog' || $('play').classList.contains('hidden')) return;
+    const el = $('play');
+    let api = false;
+    if (window.DD_FS_FORCE !== 'css' && document.fullscreenEnabled && el.requestFullscreen) {
+      try { await el.requestFullscreen({ navigationUI: 'hide' }); api = document.fullscreenElement === el; } catch (e) { api = false; }
+    }
+    if (!api) FS.css = true;
+    renderFs();
+    say('Schermo intero: premi Esc per uscire.');
+    focusCatcher();
+  }
+  function exitFs() {
+    FS.exitedAt = performance.now();
+    // la pagina torna attiva subito, non al fullscreenchange: a fine giro il riepilogo deve poter prendere il fuoco
+    if (FS.inerted) { for (const el of FS.inerted) el.inert = false; FS.inerted = null; }
+    if (FS.css) { FS.css = false; renderFs(); }
+    if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    if (S.run && !S.run.done) focusCatcher();   // a fine giro il fuoco va al riepilogo, non al campo dei tasti
+  }
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement) FS.exitedAt = performance.now();
+    renderFs();
+    if (S.run && !S.run.done) focusCatcher();
+    // uscendo dallo schermo intero il browser riporta il fuoco alla pagina: a fine giro torna sul riepilogo
+    else if (!document.fullscreenElement && !$('results').classList.contains('hidden') && document.activeElement === document.body) $('res-title').focus({ preventScroll: true });
+  });
+  $('btn-full').addEventListener('click', () => (fsActive() ? exitFs() : enterFs()));
+  // altezza dell'intestazione: in gioco main occupa il resto dello schermo
+  const siteH = () => { const h = document.querySelector('header.site'); if (h) document.documentElement.style.setProperty('--site-h', `${Math.ceil(h.getBoundingClientRect().height)}px`); };
+  siteH();
+  if (window.ResizeObserver) new ResizeObserver(siteH).observe(document.querySelector('header.site'));
 
   // ---------- Segno che unisce la linea di battuta al tasto da premere ----------
   /** Dal piede della linea di battuta (sotto il foglio) al tasto da premere, nel colore del dito. */
@@ -2402,6 +2486,7 @@
     if (mq.addEventListener) mq.addEventListener('change', onMotion);
   }
   setupTips();
+  setSettings(window.DD_SETTINGS_FORCE === 'open' ? true : window.DD_SETTINGS_FORCE === 'closed' ? false : store.settingsOpen, { save: false });
   document.querySelectorAll('.listen-at [data-listen]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.listen === S.listenAt)));
   $('btn-maestro').setAttribute('aria-pressed', String(S.maestro));
   renderSongHead();
@@ -2413,6 +2498,6 @@
   // Accesso per i test (sola lettura dello stato, del pianoforte e delle mani)
   window.DDSuonaApp = {
     state: S, piano, ctx, keyEls, modEls, cue, ring, planFor, guideText, xAt, openIntro, closeIntro,
-    get hands() { return hands; }, get hands3d() { return H3.inst; }, mount3d, unmount3d, h3: H3,
+    get hands() { return hands; }, get hands3d() { return H3.inst; }, mount3d, unmount3d, h3: H3, fs: FS, fsActive,
   };
 })();

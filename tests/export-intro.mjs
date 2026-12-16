@@ -1,7 +1,8 @@
 // Esporta l'animazione «Guarda come si fa» in video (uso promozionale). Il video NON va nel repository.
 // Fotogrammi a tempo fermo (DDIntro.renderAt, quindi fluidi anche con la grafica software), audio dal pianoforte di
 // Suona renderizzato offline con lo stesso calendario di note, poi ffmpeg compone WebM (VP9 + Opus) e MP4 (H.264 + AAC).
-//   node tests/export-intro.mjs [cartella] [--fps 30] [--size 1920x1080] [--from 0] [--to 28] [--stage classica] [--no-mp4]
+//   node tests/export-intro.mjs [cartella] [--fps 30] [--size 1920x1080] [--from 0] [--to 14.8] [--stage classica] [--no-mp4]
+// La scena è quella del gioco: tastiera 3D e mani «Sagoma» viste dall'alto, riga di testo e sottotitoli compresi.
 // ffmpeg: variabile FFMPEG, poi `ffmpeg` nel PATH, poi quello del pacchetto Python imageio-ffmpeg via `uv` (scaricato
 // una volta nella cache di uv). Senza ffmpeg restano fotogrammi e audio, con il comando da lanciare.
 import http from 'node:http';

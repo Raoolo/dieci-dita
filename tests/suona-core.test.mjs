@@ -395,7 +395,7 @@ test('progressi: chiave dieciDita.suona.v2, giri completi per brano, migliori ri
   assert.equal(p.song('passi').runs, 6);
   p.setTempo('passi', 75); p.setLastSong('brilla');
   const saved = JSON.parse(st.getItem(S.STORE_KEY));
-  assert.deepEqual(Object.keys(saved).sort(), ['guide', 'hands', 'lastSong', 'layout', 'listenAt', 'lyrics', 'maestro', 'pianist', 'pianistSongs', 'scroll', 'songs', 'tempoMode', 'tempos', 'v']);
+  assert.deepEqual(Object.keys(saved).sort(), ['guide', 'hands', 'lastSong', 'layout', 'listenAt', 'lyrics', 'maestro', 'pianist', 'pianistSongs', 'scroll', 'settings', 'songs', 'tempoMode', 'tempos', 'v']);
   assert.deepEqual([saved.tempos.passi, saved.lastSong], [75, 'brilla']);
   // un'altra pagina rilegge gli stessi dati
   const again = new S.ProgressStore(st);
@@ -1068,21 +1068,24 @@ test('preferenze pianista e testo: spente di default, ricordate, conservate dall
   assert.deepEqual([new S.ProgressStore(st).pianist, new S.ProgressStore(st).lyrics], [true, true]);
 });
 
-test('preferenze delle mani: 3D accese e modo Specchio di default, aspetto ripulito, ricordate dopo un azzeramento', () => {
+test('preferenze delle mani: 3D accese e modo «Avanti di una nota» di default, aspetto ripulito, ricordate dopo un azzeramento', () => {
   const st = fakeStorage();
   const p = new S.ProgressStore(st);
-  assert.deepEqual(p.hands, { on: true, mode: 'specchio', look: null });
+  assert.deepEqual(p.hands, { v: 2, on: true, mode: 'avanti', look: null });
   p.setHands({ on: false });
+  p.setHands({ mode: 'specchio' });
+  // scelta esplicita di Specchio: dopo la migrazione resta
+  assert.equal(new S.ProgressStore(st).hands.mode, 'specchio');
   p.setHands({ mode: 'avanti' });
   p.setHands({ look: { cam: 'piombo', style: 'sagoma', opacity: 0.35, skin: 't5', nail: { mode: 'dita', color: '#b3243b' },
     hair: { amount: 0.5, color: 'neri' }, build: -0.5, extra: 'via', cattivo: { a: 1 } } });
   const again = new S.ProgressStore(st);
-  assert.deepEqual(again.hands, { on: false, mode: 'avanti', look: { cam: 'piombo', style: 'sagoma', opacity: 0.35, skin: 't5',
+  assert.deepEqual(again.hands, { v: 2, on: false, mode: 'avanti', look: { cam: 'piombo', style: 'sagoma', opacity: 0.35, skin: 't5',
     nail: { mode: 'dita', color: '#b3243b' }, hair: { amount: 0.5, color: 'neri' }, build: -0.5 } });
-  // valori sbagliati: modo ignoto torna Specchio, numeri fuori scala si scartano, stringhe lunghe o strane si scartano
+  // valori sbagliati: modo ignoto torna al predefinito, numeri fuori scala si scartano, stringhe lunghe o strane si scartano
   const bad = new S.ProgressStore(fakeStorage({ [S.STORE_KEY]: JSON.stringify({ v: 1, hands: { on: 'sì', mode: 'boh',
     look: { cam: 'x'.repeat(80), opacity: 7, build: 'grande', nail: 'rosso', hair: { amount: -3, color: 3 } } } }) }));
-  assert.deepEqual(bad.hands, { on: true, mode: 'specchio', look: { hair: {} } });
+  assert.deepEqual(bad.hands, { v: 2, on: true, mode: 'avanti', look: { hair: {} } });
   // l'azzeramento dei progressi conserva le preferenze delle mani
   again.record(run(), '2026-12-14');
   assert.equal(again.reset(), true);
@@ -1092,6 +1095,39 @@ test('preferenze delle mani: 3D accese e modo Specchio di default, aspetto ripul
   const none = new S.ProgressStore(null);
   none.setHands({ mode: 'avanti' });
   assert.equal(none.hands.mode, 'avanti');
+});
+
+test('mani: le preferenze salvate con i vecchi predefiniti (Davanti, Specchio) passano ai nuovi (Dall\'alto, Avanti); le altre restano', () => {
+  const legacy = (hands) => new S.ProgressStore(fakeStorage({ [S.STORE_KEY]: JSON.stringify({ v: 2, hands }) })).hands;
+  // mai toccate: modo Specchio e nessun aspetto → Avanti, aspetto ancora null (la pagina usa Dall'alto)
+  assert.deepEqual(legacy({ on: true, mode: 'specchio', look: null }), { v: 2, on: true, mode: 'avanti', look: null });
+  // aspetto cambiato (pelle) con l'inquadratura vecchia predefinita: l'inquadratura passa a Dall'alto, la pelle resta
+  assert.deepEqual(legacy({ on: true, mode: 'specchio', look: { cam: 'attuale', skin: 't5' } }),
+    { v: 2, on: true, mode: 'avanti', look: { cam: 'piombo', skin: 't5' } });
+  // scelte diverse dai vecchi predefiniti: restano
+  assert.deepEqual(legacy({ on: false, mode: 'avanti', look: { cam: 'tre-quarti' } }), { v: 2, on: false, mode: 'avanti', look: { cam: 'tre-quarti' } });
+  // dati già migrati: Specchio e Davanti scelti dopo restano
+  assert.deepEqual(legacy({ v: 2, on: true, mode: 'specchio', look: { cam: 'attuale' } }), { v: 2, on: true, mode: 'specchio', look: { cam: 'attuale' } });
+  // la migrazione si scrive alla prima modifica e poi non si ripete
+  const st = fakeStorage({ [S.STORE_KEY]: JSON.stringify({ v: 2, hands: { on: true, mode: 'specchio', look: null } }) });
+  const p = new S.ProgressStore(st);
+  p.setScroll(false);
+  assert.deepEqual(JSON.parse(st.getItem(S.STORE_KEY)).hands, { v: 2, on: true, mode: 'avanti', look: null });
+  p.setHands({ mode: 'specchio' });
+  assert.equal(new S.ProgressStore(st).hands.mode, 'specchio');
+});
+
+test('pannello delle impostazioni: chiuso di default, ricordato, conservato dall\'azzeramento', () => {
+  const st = fakeStorage();
+  const p = new S.ProgressStore(st);
+  assert.equal(p.settingsOpen, false);
+  p.setSettingsOpen(true);
+  assert.equal(new S.ProgressStore(st).settingsOpen, true);
+  p.record(run(), '2026-12-16');
+  p.reset();
+  assert.equal(new S.ProgressStore(st).settingsOpen, true);
+  const bad = new S.ProgressStore(fakeStorage({ [S.STORE_KEY]: JSON.stringify({ v: 2, settings: 'si' }) }));
+  assert.equal(bad.settingsOpen, false);
 });
 
 // ---------- «Segue te»: il tempo segue chi suona ----------

@@ -1037,12 +1037,19 @@
     put(out, 'build', unit(l.build, -1, 1));
     return out;
   }
+  /**
+   * Preferenze delle mani. v: 2 = predefiniti di dicembre 2026 (modo «Avanti di una nota», inquadratura «Dall'alto»).
+   * Dati senza v (salvati prima): i vecchi predefiniti (Specchio, Davanti) non erano distinguibili da una scelta,
+   * quindi passano ai nuovi; ogni valore diverso resta. Da v: 2 in poi ogni valore è una scelta e si conserva.
+   */
   function cleanHands(h) {
-    const out = { on: true, mode: 'specchio', look: null };
+    const out = { v: 2, on: true, mode: 'avanti', look: null };
     if (!h || typeof h !== 'object' || Array.isArray(h)) return out;
+    const legacy = h.v !== 2;
     if (h.on === false) out.on = false;
-    if (HAND_MODES.includes(h.mode)) out.mode = h.mode;
+    if (HAND_MODES.includes(h.mode) && !(legacy && h.mode === 'specchio')) out.mode = h.mode;
     out.look = cleanHandsLook(h.look);
+    if (legacy && out.look && out.look.cam === 'attuale') out.look.cam = 'piombo';
     return out;
   }
 
@@ -1078,8 +1085,9 @@
     // tempos: tempo scelto per ogni brano, in percentuale del suo tempo (senza voce = si parte dal consigliato)
     // tempoMode: «segui» (predefinito, il tempo segue chi suona) o «fisso»; maestro: consigli a margine accesi;
     // pianistSongs: traguardo della modalità pianista per brano, separato dai record del giro
+    // settings: pannello delle impostazioni aperto (chiuso di default, così spartito e tastiera stanno nello schermo)
     const out = { v: 2, tempos: {}, lastSong: null, layout: null, guide: false, scroll: true, pianist: false, lyrics: false, hands: cleanHands(null), songs: {},
-      tempoMode: 'segui', maestro: true, listenAt: 'brano', pianistSongs: {} };
+      tempoMode: 'segui', maestro: true, listenAt: 'brano', pianistSongs: {}, settings: false };
     if (!d || typeof d !== 'object' || Array.isArray(d) || (d.v !== 1 && d.v !== 2)) return out;
     out.lastSong = typeof d.lastSong === 'string' && d.lastSong ? d.lastSong : null;
     if (d.tempos && typeof d.tempos === 'object' && !Array.isArray(d.tempos)) {
@@ -1107,6 +1115,7 @@
     out.tempoMode = TEMPO_MODES.includes(d.tempoMode) ? d.tempoMode : 'segui';
     out.maestro = d.maestro !== false;
     out.listenAt = LISTEN_AT.includes(d.listenAt) ? d.listenAt : 'brano';
+    out.settings = d.settings === true;
     if (d.pianistSongs && typeof d.pianistSongs === 'object' && !Array.isArray(d.pianistSongs)) {
       for (const [id, e] of Object.entries(d.pianistSongs)) { const c = cleanPianist(e); if (id && c) out.pianistSongs[id] = c; }
     }
@@ -1173,7 +1182,9 @@
     get listenAt() { return this.data.listenAt; }
     /** Traguardo pianista del brano (chiave come i record: `<id>` o `<id>~testo`) o null. done = traguardo raggiunto. */
     pianistOf(key) { const e = cleanPianist(this.data.pianistSongs[key]); return e ? { ...e, done: e.best >= PIANIST_GOAL } : null; }
-    /** Mani 3D: { on (3D o tastiera piatta), mode ('specchio' | 'avanti'), look (aspetto o null) }. */
+    /** Pannello delle impostazioni aperto. */
+    get settingsOpen() { return this.data.settings; }
+    /** Mani 3D: { v, on (3D o tastiera piatta), mode ('avanti' | 'specchio'), look (aspetto o null) }. */
     get hands() { return JSON.parse(JSON.stringify(this.data.hands)); }
     song(id) { return this.data.songs[id] ? { ...this.data.songs[id] } : null; }
     /** Applica una modifica ai dati appena riletti (più quelle in coda) e prova a scrivere tutto. */
@@ -1200,6 +1211,7 @@
     setTempoMode(m) { if (TEMPO_MODES.includes(m)) this._change((d) => { d.tempoMode = m; }); }
     setMaestro(on) { this._change((d) => { d.maestro = !!on; }); }
     setListenAt(m) { if (LISTEN_AT.includes(m)) this._change((d) => { d.listenAt = m; }); }
+    setSettingsOpen(on) { this._change((d) => { d.settings = !!on; }); }
     /**
      * Giro con la modalità pianista: tenute delle note lunghe, a parte dai record del giro (non tocca intonazione né
      * tempo). Conta solo un giro intero, senza salti, con almeno una nota lunga. Restituisce
@@ -1271,7 +1283,7 @@
      */
     reset() {
       const keep = { layout: this.data.layout, guide: this.data.guide, scroll: this.data.scroll, pianist: this.data.pianist, lyrics: this.data.lyrics, hands: this.data.hands,
-        tempoMode: this.data.tempoMode, maestro: this.data.maestro, listenAt: this.data.listenAt };
+        tempoMode: this.data.tempoMode, maestro: this.data.maestro, listenAt: this.data.listenAt, settings: this.data.settings };
       const fresh = { ...cleanProgress(null), ...keep };
       if (this.storage) {
         try {

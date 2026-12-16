@@ -20,6 +20,7 @@ export const FINGER_COLORS = {
 const CAP = new THREE.Color('#3a3141');
 /** Inchiostro delle scritte sul tasto acceso (colore pieno del dito): contrasto ≥ 4,5:1 con tutti i colori dito. */
 export const INK = '#1d1622';
+const ERR = new THREE.Color('#c4364f');
 const CAP_TOP = new THREE.Color('#463c4e');
 
 function labelFor(key) {
@@ -140,7 +141,7 @@ export class Keyboard {
           bump.position.set(0, CAP_H / 2 + 0.0003, 0.0052);
           mesh.add(bump);
         }
-        const entry = { key, mesh, mat, label: lab, color: new THREE.Color(color), x: cx, z: cz, row: r, w: it.w, press: 0, glow: 0 };
+        const entry = { key, mesh, mat, label: lab, color: new THREE.Color(color), x: cx, z: cz, row: r, w: it.w, press: 0, glow: 0, err: 0 };
         this.all.push(entry);
         if (!it.visualOnly) this.keys.set(key, entry);
       }
@@ -231,13 +232,20 @@ export class Keyboard {
     e.press = press; e.glow = glow;
   }
 
+  /** Tasto sbagliato: 0..1 di rosso (come il tasto rosso della tastiera piatta). */
+  setError(key, amount) {
+    const e = this.keys.get(key);
+    if (e) e.err = amount;
+  }
+
   update() {
     for (const e of this.all) {
       e.mesh.position.y = CAP_H / 2 - e.press * TRAVEL;
       // acceso = colore pieno del dito; la scritta passa a inchiostro scuro appena il colore prevale
       e.mat.color.copy(this.capColor).lerp(this.capTop, 0.3).lerp(e.color, e.glow);
+      if (e.err > 0) e.mat.color.lerp(ERR, e.err);
       e.mat.emissiveIntensity = e.glow * 0.12;
-      const lit = e.glow >= 0.45;
+      const lit = e.glow >= 0.45 || e.err >= 0.45;
       const map = lit ? e.label.userData.ink : e.label.userData.tex;
       if (e.label.material.map !== map) { e.label.material.map = map; e.label.material.needsUpdate = true; }
       e.lit = lit;

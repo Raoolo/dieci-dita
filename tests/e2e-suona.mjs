@@ -89,7 +89,9 @@ const browser = await chromium.launch(launchOptions(['--autoplay-policy=no-user-
 let tempoForce = 'fisso';
 // e l'ascolto «al mio tempo» (il tempo scelto); i blocchi nuovi provano l'ascolto al tempo del brano
 let listenForce = 'mio';
-const force2d = (target) => target.addInitScript(([t, l]) => { window.DD_HANDS_FORCE = '2d'; if (t) window.DD_TEMPO_FORCE = t; if (l) window.DD_LISTEN_FORCE = l; }, [tempoForce, listenForce]);
+// e il pannello Impostazioni aperto (i blocchi storici usano i suoi comandi); il blocco «schermo» prova il predefinito chiuso
+let settingsForce = 'open';
+const force2d = (target) => target.addInitScript(([t, l, st]) => { window.DD_HANDS_FORCE = '2d'; if (t) window.DD_TEMPO_FORCE = t; if (l) window.DD_LISTEN_FORCE = l; if (st) window.DD_SETTINGS_FORCE = st; }, [tempoForce, listenForce, settingsForce]);
 const rawNewPage = browser.newPage.bind(browser), rawNewContext = browser.newContext.bind(browser);
 browser.newPage = async (o) => { const p = await rawNewPage(o); await force2d(p); return p; };
 browser.newContext = async (o) => { const c = await rawNewContext(o); await force2d(c); return c; };
@@ -1088,7 +1090,7 @@ progressi: {
   assert.equal(await saved(), null, 'niente scritto finché non si chiude la guida, si sceglie o si suona');
   assert.ok(await page.isVisible('#intro'), 'primo accesso: la guida');
   await page.click('#intro-skip');
-  assert.deepEqual(await saved(), { v: 2, tempos: {}, lastSong: null, layout: null, guide: true, scroll: true, pianist: false, lyrics: false, hands: { on: true, mode: 'specchio', look: null }, songs: {}, tempoMode: 'segui', maestro: true, listenAt: 'brano', pianistSongs: {} }, 'saltata la guida: si ricorda solo questo');
+  assert.deepEqual(await saved(), { v: 2, tempos: {}, lastSong: null, layout: null, guide: true, scroll: true, pianist: false, lyrics: false, hands: { v: 2, on: true, mode: 'avanti', look: null }, songs: {}, tempoMode: 'segui', maestro: true, listenAt: 'brano', pianistSongs: {}, settings: false }, 'saltata la guida: si ricorda solo questo');
   await page.click('#btn-songs');
   assert.match(await page.textContent('#store-note'), /restano solo in questo browser/);
   assert.equal(await page.textContent('.song[data-song="passi"] .s-progress'), 'Non ancora suonato per intero');
@@ -1106,7 +1108,7 @@ progressi: {
   await page.waitForSelector('#results:not(.hidden)');
   assert.equal(await page.textContent('#res-record'), 'Primo giro completo di «Passi di casa».');
   let d = await saved();
-  assert.deepEqual(Object.keys(d).sort(), ['guide', 'hands', 'lastSong', 'layout', 'listenAt', 'lyrics', 'maestro', 'pianist', 'pianistSongs', 'scroll', 'songs', 'tempoMode', 'tempos', 'v'], 'solo dati aggregati e preferenze');
+  assert.deepEqual(Object.keys(d).sort(), ['guide', 'hands', 'lastSong', 'layout', 'listenAt', 'lyrics', 'maestro', 'pianist', 'pianistSongs', 'scroll', 'settings', 'songs', 'tempoMode', 'tempos', 'v'], 'solo dati aggregati e preferenze');
   assert.deepEqual([d.tempos, d.lastSong, d.songs.passi.runs], [{ passi: 166.7 }, 'passi', 1], '120 su 72 = 166,7% del brano, ricordato per questo brano');
   const first = d.songs.passi;
   assert.ok(first.bestAccuracy < 100 && first.bestTempo >= 100 && first.bestTempo <= 140, JSON.stringify(first));
@@ -1138,7 +1140,7 @@ progressi: {
   assert.equal((await saved()).songs.passi.runs, 2, 'annullato: progressi intatti');
   page.once('dialog', (dlg) => dlg.accept());
   await page.click('#btn-reset');
-  assert.deepEqual(await saved(), { v: 2, tempos: {}, lastSong: null, layout: null, guide: true, scroll: true, pianist: false, lyrics: false, hands: { on: true, mode: 'specchio', look: null }, songs: {}, tempoMode: 'segui', maestro: true, listenAt: 'brano', pianistSongs: {} }, 'azzerati: restano solo le preferenze');
+  assert.deepEqual(await saved(), { v: 2, tempos: {}, lastSong: null, layout: null, guide: true, scroll: true, pianist: false, lyrics: false, hands: { v: 2, on: true, mode: 'avanti', look: null }, songs: {}, tempoMode: 'segui', maestro: true, listenAt: 'brano', pianistSongs: {}, settings: false }, 'azzerati: restano solo le preferenze');
   assert.equal(await page.textContent('.song[data-song="passi"] .s-progress'), 'Non ancora suonato per intero');
   assert.equal(await status(page), 'Progressi azzerati.');
   await page.keyboard.press('Escape');
@@ -1280,7 +1282,7 @@ progressi: {
   await p5.click('#btn-songs');
   assert.match(await p5.textContent('#store-note'), /Non riesco a salvare/);
   assert.match(await p5.textContent('.song[data-song="passi"] .s-progress'), /2 giri/, 'giri non salvati ancora visibili');
-  assert.equal(await p5.evaluate((k) => localStorage.getItem(k), KEY), JSON.stringify({ v: 2, tempos: { passi: 111.1 }, lastSong: null, layout: null, guide: true, scroll: true, pianist: false, lyrics: false, hands: { on: true, mode: 'specchio', look: null }, songs: {}, tempoMode: 'segui', maestro: true, listenAt: 'brano', pianistSongs: {} }), 'nello storage solo ciò che è riuscito');
+  assert.equal(await p5.evaluate((k) => localStorage.getItem(k), KEY), JSON.stringify({ v: 2, tempos: { passi: 111.1 }, lastSong: null, layout: null, guide: true, scroll: true, pianist: false, lyrics: false, hands: { v: 2, on: true, mode: 'avanti', look: null }, songs: {}, tempoMode: 'segui', maestro: true, listenAt: 'brano', pianistSongs: {}, settings: false }), 'nello storage solo ciò che è riuscito');
   await p5.keyboard.press('Escape');
   // lo spazio torna: il giro successivo salva anche i due rimasti in memoria
   await p5.evaluate(() => { window.__full = false; window.__noRemove = true; });
@@ -2480,7 +2482,7 @@ review: {
 // ====================== Segue te, tempo fisso, ascolto, pianista, maestro, leggio unico ======================
 maestro: {
   if (skipBlock('maestro')) break maestro;
-  tempoForce = null; listenForce = null; fixtureModes = true;
+  tempoForce = null; listenForce = null; settingsForce = null; fixtureModes = true;
   const KEY = 'dieciDita.suona.v2';
   const { page, errors } = await open({ width: 1366, height: 768 }, {}, { intro: 'keep' });
   const saved = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
@@ -2498,12 +2500,12 @@ maestro: {
   const song = await page.evaluate(() => ({ bpm: DDSuonaApp.state.song.bpm, rec: DDSuona.recommendedPct(DDSuonaApp.state.song), now: DDSuonaApp.state.bpm }));
   assert.equal(song.now, DDSuona.bpmForPct ? song.now : song.now);
   assert.equal(await page.textContent('#tl-pct'), `${song.rec}%`, 'si parte dal tempo consigliato');
-  // leggio unico: spartito sopra, tastiera sotto nello stesso riquadro; due barre sopra; tutto in vista a 1366x768
+  // leggio unico: spartito sopra, tastiera sotto nello stesso riquadro; una riga di comandi sopra; tutto in vista a 1366x768
   const geo = await page.evaluate(() => {
     const R = (s) => document.querySelector(s).getBoundingClientRect();
-    return { tb: R('.toolbar'), tr: R('.tempo-row'), desk: R('#desk'), stand: R('#stand'), kb: R('#keyboard'), vh: innerHeight };
+    return { tb: R('.toolbar'), desk: R('#desk'), stand: R('#stand'), kb: R('#keyboard'), vh: innerHeight };
   });
-  assert.ok(geo.tb.bottom <= geo.tr.top + 1 && geo.tr.bottom <= geo.desk.top, 'prima i comandi, poi il tempo, poi il leggio');
+  assert.ok(geo.tb.bottom <= geo.desk.top, 'prima i comandi, poi il leggio');
   assert.ok(geo.stand.top >= geo.desk.top && geo.kb.bottom <= geo.desk.bottom && geo.kb.top >= geo.stand.bottom, 'spartito e tastiera nello stesso riquadro, la tastiera sotto');
   assert.ok(geo.desk.bottom <= geo.vh, '1366x768: riquadro e barre in vista ' + JSON.stringify(geo));
   // segno che unisce la linea di battuta al tasto da premere
@@ -2514,6 +2516,8 @@ maestro: {
     return { dx: +c.getAttribute('cx') + d.left - (k.left + k.width / 2), dy: +c.getAttribute('cy') + d.top - k.top, finger: document.getElementById('link').dataset.finger };
   });
   assert.ok(Math.abs(link.dx) < 2 && Math.abs(link.dy) < 6 && link.finger === 'li', 'il segno arriva sul tasto F, colore dell\'indice sinistro ' + JSON.stringify(link));
+  // il resto del blocco usa i comandi del pannello Impostazioni
+  await page.click('#btn-settings');
   // spiegazioni: al passaggio del mouse e al fuoco da tastiera
   await page.hover('#btn-scroll');
   await page.waitForSelector('.tip:not(.hidden)');
@@ -2538,7 +2542,7 @@ maestro: {
   await page.keyboard.press('Escape');
   assert.equal(await page.isVisible('.tip'), false, 'Esc chiude la spiegazione');
   // nessuna spiegazione ruba il clic a un comando: o non lo copre o il puntatore la attraversa
-  for (const id of ['btn-listen', 'btn-scroll', 'btn-pianist', 'btn-lyrics', 'btn-maestro', 'btn-hands', 'btn-pause', 'btn-restart']) {
+  for (const id of ['btn-listen', 'btn-scroll', 'btn-pianist', 'btn-lyrics', 'btn-maestro', 'btn-hands', 'btn-pause', 'btn-restart', 'btn-settings', 'btn-full']) {
     if (!(await page.isVisible('#' + id))) continue;
     await page.mouse.move(5, 5);
     await page.waitForSelector('.tip.hidden', { state: 'attached' });
@@ -2733,6 +2737,7 @@ maestro: {
 // ====================== 1920x1080: colonna allineata, tutto in vista, passaggio veloce ======================
 w1920: {
   if (skipBlock('w1920')) break w1920;
+  settingsForce = 'open';
   const { page, errors } = await open({ width: 1920, height: 1080 });
   await assertAligned(page, '1920 a riposo');
   const vis = await page.evaluate(() => ({ kb: document.getElementById('keyboard').getBoundingClientRect().bottom, vh: innerHeight }));
@@ -2754,6 +2759,108 @@ w1920: {
   assert.deepEqual(errors, []);
   await page.close();
   console.log('1920: colonna allineata e passaggi veloci: ok');
+}
+
+// ====================== Leggio in uno schermo: impostazioni a scomparsa, schermo intero ======================
+schermo: {
+  if (skipBlock('schermo')) break schermo;
+  tempoForce = null; listenForce = null; settingsForce = null; fixtureModes = false;
+  for (const [w, h] of [[1366, 768], [1920, 1080]]) {
+    const { page, errors } = await open({ width: w, height: h });
+    // al caricamento: pannello chiuso, testata e comandi su una riga, spartito e tastiera interi nello schermo
+    const geo = await page.evaluate(() => {
+      const R = (s) => document.querySelector(s).getBoundingClientRect();
+      const row = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0)
+        .map((e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2));
+      return { vh: innerHeight, scrollY, desk: R('#desk'), stand: R('#stand'), kb: R('#keyboard'), head: R('main > .head'), tb: R('.toolbar'),
+        settings: getComputedStyle(document.getElementById('settings')).display, expanded: document.getElementById('btn-settings').getAttribute('aria-expanded'),
+        headRow: row('main > .head h1, #piece-meta, #btn-songs, #scope-all'), tbRow: row('.toolbar > button, .toolbar > .run-actions, .toolbar > .tempo-now') };
+    });
+    assert.equal(geo.settings, 'none', `${w}: pannello Impostazioni chiuso al primo accesso`);
+    assert.equal(geo.expanded, 'false');
+    assert.ok(geo.scrollY === 0 && geo.desk.top >= 0 && geo.desk.bottom <= geo.vh && geo.kb.bottom <= geo.desk.bottom && geo.stand.top >= geo.desk.top,
+      `${w}x${h}: spartito e tastiera interi nello schermo senza scorrere ` + JSON.stringify({ desk: [geo.desk.top, geo.desk.bottom], kb: geo.kb.bottom, vh: geo.vh }));
+    assert.ok(Math.max(...geo.headRow) - Math.min(...geo.headRow) <= 6 && geo.head.height <= 52, `${w}: titolo, informazioni e frasi su una riga ` + JSON.stringify(geo.headRow));
+    assert.ok(Math.max(...geo.tbRow) - Math.min(...geo.tbRow) <= 6 && geo.tb.height <= 52, `${w}: comandi principali su una riga ` + JSON.stringify(geo.tbRow));
+    assert.ok(geo.desk.height >= geo.vh * 0.62, `${w}: il riquadro prende la maggior parte dello schermo (${Math.round(geo.desk.height)} px)`);
+    await shot(page, `schermo-${w}-chiuso`);
+    // pannello: si apre, i comandi ci sono, la scelta si ricorda
+    await page.click('#btn-settings');
+    assert.equal(await page.isVisible('#settings'), true);
+    for (const sel of ['[data-listen="mio"]', '[data-tempo="fisso"]', '#btn-scroll', '#btn-pianist', '#btn-lyrics', '#btn-maestro']) assert.equal(await page.isVisible(sel), true, `nel pannello: ${sel}`);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('dieciDita.suona.v2')).settings), true, 'pannello aperto ricordato');
+    const open1 = await page.evaluate(() => ({ kb: document.getElementById('keyboard').getBoundingClientRect().bottom, desk: document.getElementById('desk').getBoundingClientRect(), vh: innerHeight }));
+    assert.ok(open1.kb <= open1.desk.bottom + 1, `${w}: con il pannello aperto la tastiera resta nel riquadro`);
+    await shot(page, `schermo-${w}-impostazioni`);
+    await page.reload();
+    await page.waitForFunction(() => window.DDSuonaApp);
+    assert.equal(await page.isVisible('#settings'), true, 'dopo il ricaricamento il pannello è ancora aperto');
+    await page.click('#btn-settings');
+    assert.equal(await page.isVisible('#settings'), false);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('dieciDita.suona.v2')).settings), false, 'pannello chiuso ricordato');
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+  // schermo intero: Fullscreen API (o ripiego CSS), solo striscia, tastiera e una piccola barra; Esc esce senza pausa
+  for (const mode of ['api', 'css']) {
+    const { page, errors } = await open({ width: 1366, height: 768 });
+    if (mode === 'css') await page.evaluate(() => { window.DD_FS_FORCE = 'css'; });
+    await page.focus('#catcher');
+    await page.keyboard.type('f');
+    await page.click('#btn-full');
+    await page.waitForFunction(() => document.body.dataset.fs);
+    // il puntatore va via dal pulsante: la sua spiegazione al passaggio prenderebbe il primo Esc (comportamento voluto)
+    await page.mouse.move(5, 400);
+    const fs1 = await page.evaluate(() => {
+      const R = (s) => document.querySelector(s).getBoundingClientRect();
+      const vis = (s) => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0 && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden'; };
+      // nel ripiego CSS il leggio copre la pagina: al centro della testata c'è il leggio, non il titolo
+      const h = document.querySelector('main > .head').getBoundingClientRect();
+      const top = document.elementFromPoint(h.left + h.width / 2, Math.max(1, h.top + h.height / 2));
+      return { fs: document.body.dataset.fs, api: document.fullscreenElement && document.fullscreenElement.id, play: R('#play'), desk: R('#desk'), kb: R('#keyboard'), vw: innerWidth, vh: innerHeight,
+        listen: vis('#btn-listen'), settings: vis('#settings'), hands: vis('#btn-hands'), pause: vis('#btn-pause'), full: vis('#btn-full'), title: document.getElementById('fs-title').textContent,
+        label: document.getElementById('btn-full').getAttribute('aria-label'), covered: !!(top && top.closest('#play')), focus: document.activeElement.id };
+    });
+    assert.equal(fs1.fs, mode === 'css' ? 'css' : (fs1.api === 'play' ? 'api' : 'css'), 'schermo intero attivo ' + JSON.stringify(fs1));
+    if (mode === 'api') assert.equal(fs1.api, 'play', 'Fullscreen API sul leggio');
+    assert.ok(fs1.covered && fs1.play.top <= 0 && fs1.play.height >= fs1.vh - 1, 'il leggio copre tutto lo schermo ' + JSON.stringify(fs1.play));
+    assert.ok(!fs1.listen && !fs1.settings && !fs1.hands && fs1.pause && fs1.full, 'solo una piccola barra: titolo, tempo, pausa, uscita ' + JSON.stringify(fs1));
+    assert.ok(fs1.title.length > 0 && fs1.label === 'Esci dallo schermo intero');
+    assert.ok(fs1.desk.bottom <= fs1.vh && fs1.desk.height >= fs1.vh * 0.85 && fs1.kb.bottom <= fs1.desk.bottom, 'striscia e tastiera grandi, tutto in vista ' + JSON.stringify(fs1.desk));
+    assert.equal(fs1.focus, 'catcher', 'si continua a scrivere');
+    // fuori dal leggio niente è raggiungibile con Tab (nel ripiego CSS la pagina resta sotto)
+    const outside = await page.evaluate(() => ['header.site', 'main > .head', 'footer'].map((s) => { const e = document.querySelector(s); return !e || e.inert; }));
+    assert.deepEqual(outside, [true, true, true], 'in schermo intero testata e piede sono inerti');
+    const p0 = (await st(page)).pos;
+    await page.keyboard.type((await st(page)).expected);
+    assert.equal((await st(page)).pos, p0 + 1, 'in schermo intero le note suonano');
+    await shot(page, `schermo-intero-${mode}`);
+    // Esc: esce dallo schermo intero, il giro non va in pausa
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.body.dataset.fs && !document.fullscreenElement);
+    assert.equal((await st(page)).paused, false, 'Esc in schermo intero esce senza mettere in pausa');
+    assert.equal(await page.getAttribute('#btn-full', 'aria-pressed'), 'false');
+    // un Esc subito dopo (il browser che lo passa anche alla pagina) non mette in pausa; più tardi Esc torna la pausa
+    await page.keyboard.press('Escape');
+    assert.equal((await st(page)).paused, false, 'Esc arrivato insieme all\'uscita: nessuna pausa');
+    await page.waitForTimeout(500);
+    await page.keyboard.press('Escape');
+    assert.equal((await st(page)).paused, true, 'fuori dallo schermo intero Esc mette in pausa');
+    await page.keyboard.press('Escape');
+    // a fine giro si esce dallo schermo intero: il riepilogo ha bisogno della pagina
+    await page.click('#btn-full');
+    await page.waitForFunction(() => document.body.dataset.fs);
+    await page.focus('#catcher');
+    await playRest(page);
+    await page.waitForFunction(() => !document.body.dataset.fs && !document.fullscreenElement);
+    assert.equal(await page.isVisible('#results'), true, 'fine giro: fuori dallo schermo intero, riepilogo in vista');
+    await page.waitForTimeout(300);   // il fullscreenchange arriva dopo: il fuoco deve restare sul riepilogo
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'res-title', 'fine giro in schermo intero: fuoco sul riepilogo');
+    assert.deepEqual(await page.evaluate(() => ['header.site', 'main > .head', 'footer'].map((s) => { const e = document.querySelector(s); return !!e && e.inert; })), [false, false, false], 'fuori dallo schermo intero la pagina torna attiva');
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+  console.log('leggio in uno schermo e schermo intero: ok');
 }
 
 await browser.close();

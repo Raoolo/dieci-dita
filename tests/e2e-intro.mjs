@@ -119,38 +119,43 @@ console.log('Dal pulsante');
   check(s.mode === 'film' && s.phase === 'playing', 'dal pulsante parte subito');
   check(await canvases(page) === 1, 'una sola tela');
   // momenti della storia a tempo fermo
-  const at = async (t) => page.evaluate((t) => { window.DDIntro.renderAt(t); return { sub: window.DDIntro.state.sub, act: window.DDIntro.actAt(t), probe: window.DDIntro.scene.probe() }; }, t);
+  const at = async (t) => page.evaluate((t) => { window.DDIntro.renderAt(t); return { sub: window.DDIntro.state.sub, act: window.DDIntro.actAt(t), probe: window.DDIntro.scene.probe(), line: window.DDIntro.lineAt(t) }; }, t);
   const script = await page.evaluate(() => window.DDIntro.script());
+  const dur = await page.evaluate(() => window.DDIntro.DURATION);
+  check(dur >= 10 && dur <= 15, `breve: ${dur} secondi`);
   const hunt = script.presses.filter((p) => p.kind === 'hunt');
   const fluent = script.presses.filter((p) => p.kind === 'fluent');
-  check(hunt.length === 11 && hunt.filter((p) => p.id === '⌫').length === 2, `atto 1: undici tasti cercati, due cancellazioni (${hunt.length})`);
-  check(new Set(hunt.map((p) => p.finger)).size <= 3, 'atto 1: un dito per mano (indici) e il pollice per lo Spazio');
+  check(hunt.length === 9 && hunt.filter((p) => p.wrong).length === 2, `atto 1: nove tasti cercati, due sbagliati (${hunt.length})`);
+  check(new Set(hunt.map((p) => p.finger)).size === 1, 'atto 1: un dito solo');
   check(new Set(fluent.map((p) => p.finger)).size >= 8, `atto 3: dieci dita (${new Set(fluent.map((p) => p.finger)).size} dita diverse)`);
   const wrong = script.notes.filter((n) => n.wrong);
   check(wrong.length === 2, 'atto 1: due note stonate');
+  check(script.lines[1].startsWith(script.lines[0]), `le dieci dita suonano la stessa frase («${script.lines[0]}» → «${script.lines[1]}»)`);
   const gaps = (ps) => { const g = []; for (let i = 1; i < ps.length; i++) g.push(ps[i].t - ps[i - 1].t); return g; };
   const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
-  check(avg(gaps(fluent)) < avg(gaps(hunt)) / 2, `atto 3 almeno due volte più veloce (${avg(gaps(fluent)).toFixed(2)} s contro ${avg(gaps(hunt)).toFixed(2)} s)`);
+  check(avg(gaps(fluent)) < avg(gaps(hunt)) / 1.5, `atto 3 più veloce e a tempo (${avg(gaps(fluent)).toFixed(2)} s contro ${avg(gaps(hunt)).toFixed(2)} s)`);
   let p = await at(hunt[0].t);
   check(p.probe.pressed.includes(hunt[0].id), `a ${hunt[0].t} s il tasto «${hunt[0].id}» è giù`);
-  const y = hunt.find((h) => h.id === 'y');
-  p = await at(y.t);
-  check(p.probe.pressed.includes('y'), 'il tasto sbagliato si preme davvero');
-  p = await at(hunt.find((h) => h.id === '⌫').t);
-  check(p.probe.pressed.includes('⌫'), 'Cancella premuto');
+  check(!p.probe.leftInView, 'atto 1: l\'altra mano è fuori dalla tastiera');
+  const w = hunt.find((h) => h.wrong);
+  p = await at(w.t + 0.05);
+  check(p.probe.pressed.includes(w.id) && p.probe.red.includes(w.id), `il tasto sbagliato «${w.id}» si preme e diventa rosso`);
+  check(p.line.wrong && p.line.done === 3, `riga di testo: la lettera da scrivere diventa rossa (${JSON.stringify(p.line)})`);
+  p = await at(w.t + 1.2);
+  check(!p.probe.red.length, 'poi il rosso sparisce');
   p = await at(fluent[5].t);
   check(p.probe.pressed.includes(fluent[5].id), `atto 3: tasto «${fluent[5].id}» giù a tempo`);
-  check(p.act === 3, 'atto 3');
+  check(p.act === 3 && p.probe.leftInView, 'atto 3: tutte e due le mani sulla tastiera');
   p = await at(2);
-  check(p.sub === 'Guardi la tastiera e cerchi i tasti.', `sottotitolo all'inizio: «${p.sub}»`);
-  check(p.probe.handsOnScreen === 0, 'all\'inizio niente mani sul monitor');
-  p = await at(11);
-  check(/Alza lo sguardo/.test(p.sub), `sottotitolo dello sguardo: «${p.sub}»`);
-  p = await at(26);
-  check(p.probe.handsOnScreen > 0.99, 'alla fine le mani del gioco sono sul monitor');
-  check(/sullo schermo/.test(p.sub), `sottotitolo finale: «${p.sub}»`);
+  check(p.sub === 'Con un dito solo cerchi ogni tasto.', `sottotitolo all'inizio: «${p.sub}»`);
+  p = await at(7.5);
+  check(/dieci dita/.test(p.sub), `sottotitolo delle dieci dita: «${p.sub}»`);
+  p = await at(dur - 0.2);
+  check(/a tempo/.test(p.sub), `sottotitolo finale: «${p.sub}»`);
+  check(p.line.done === script.lines[1].length, `alla fine la frase è tutta suonata (${p.line.done}/${script.lines[1].length})`);
+  check(await page.evaluate(() => !document.querySelector('#iv .iv-pic-head, #iv [class*="monitor"]')), 'niente sagoma, scrivania o monitor');
   if (SHOTS) {
-    for (const t of [2, 4.7, 8.2, 11, 14.5, 19.2, 26]) {
+    for (const t of [2, 3.1, 7.6, 12]) {
       await at(t);
       await page.waitForTimeout(350);
       await page.screenshot({ path: path.join(SHOTS, `intro-${String(t).replace('.', '_')}.png`) });
@@ -200,12 +205,12 @@ console.log('Movimento ridotto');
   let s = await st(page);
   check(s.mode === 'cards', `alla prima visita: schede ferme (${s.mode})`);
   check(await canvases(page) === 0, 'nessuna tela 3D');
-  check(await page.textContent('#iv-card-n') === '1 di 4', 'quattro schede');
+  check(await page.textContent('#iv-card-n') === '1 di 3', 'tre schede');
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'intro-schede.png') });
   await page.keyboard.press('ArrowRight');
-  check(await page.textContent('#iv-card-n') === '2 di 4', 'freccia destra: scheda dopo');
+  check(await page.textContent('#iv-card-n') === '2 di 3', 'freccia destra: scheda dopo');
   check(!(await page.evaluate(() => window.DDSuonaApp.state.intro.card)), 'la freccia non sfoglia la guida sotto');
-  for (let i = 0; i < 2; i++) await page.click('#iv-next');
+  await page.click('#iv-next');
   check(await page.textContent('#iv-next') === 'Inizia a suonare', 'ultima scheda: Inizia a suonare');
   await page.click('#iv-next');
   s = await st(page);
@@ -255,7 +260,7 @@ console.log('Schermo stretto');
   const box = await page.evaluate(() => { const r = document.querySelector('#iv-stage').getBoundingClientRect(); const b = document.querySelector('#iv-skip').getBoundingClientRect(); return { w: r.width, h: r.height, skip: b.bottom <= innerHeight && b.top >= 0 }; });
   check(box.w <= 390 && box.h > 150, `scena dentro lo schermo (${Math.round(box.w)}×${Math.round(box.h)})`);
   check(box.skip, 'Salta raggiungibile');
-  if (SHOTS) { await page.evaluate(() => window.DDIntro.renderAt(24)); await page.waitForTimeout(350); await page.screenshot({ path: path.join(SHOTS, 'intro-telefono.png') }); }
+  if (SHOTS) { await page.evaluate(() => window.DDIntro.renderAt(12)); await page.waitForTimeout(350); await page.screenshot({ path: path.join(SHOTS, 'intro-telefono.png') }); }
   await ctx.close();
 }
 
