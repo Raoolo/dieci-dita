@@ -11,6 +11,8 @@
   const music = (root.DD && root.DD.music) || (typeof require === 'function' ? require('../music.js') : null);
   /** Layout di tastiera (js/layouts.js): nel browser da window.DD, in Node con require. */
   const KB = (root.DD && root.DD.LAYOUTS) ? root.DD : (typeof require === 'function' ? require('../layouts.js') : null);
+  /** Misure di difficoltà e velocità (js/suona/metrics.js): nel browser caricate prima, in Node con require. */
+  const MX = () => (root.DDSuona && root.DDSuona.metrics ? root.DDSuona : (typeof require === 'function' ? require('./metrics.js') : null));
 
   // ---------- Spartito: Inno alla gioia (Beethoven, pubblico dominio) ----------
   // Altezze da DD.music.TUNES (id "ode", semitoni da Do4); durate scritte in battiti (4/4).
@@ -177,6 +179,35 @@
   /** Livello più alto del catalogo (almeno 5): «livello 3 di 7». */
   function maxLevel() { return Math.max(5, ...catalog().map((g) => g.level || 1)); }
   function songById(id) { return catalog().find((s) => s.id === id) || null; }
+  /** Brano della prima visita: il più facile, sulla fila di casa e lento. */
+  const DEFAULT_SONG = 'passi';
+  const defaultSong = () => songById(DEFAULT_SONG) || catalog()[0];
+  /** Generi del catalogo, nell'ordine dei filtri; `stage` = palco grafico del genere. */
+  const GENRES = [
+    { id: 'classica', label: 'Classica', stage: 'classica' },
+    { id: 'pop', label: 'Pop', stage: 'pop' },
+    { id: 'elettronica', label: 'Elettronica', stage: 'elettronica' },
+    { id: 'popolare italiana', label: 'Popolare italiana', stage: 'popolare' },
+  ];
+  const genreOf = (song) => GENRES.find((g) => g.id === song.style) || GENRES[0];
+  /**
+   * Percorso del catalogo: «Per cominciare» (livelli 1-2), «Sfide» (livello 5 in su: tutta la tastiera o brani
+   * lunghi e veloci), «Melodie note» il resto. Dentro ogni gruppo: livello, poi velocità al tempo del brano.
+   */
+  const GROUPS = [
+    { id: 'inizio', label: 'Per cominciare' },
+    { id: 'note', label: 'Melodie note' },
+    { id: 'sfide', label: 'Sfide' },
+  ];
+  const groupOf = (song) => (song.level <= 2 ? 'inizio' : song.level >= 5 ? 'sfide' : 'note');
+  /** Brani di un gruppo (e di un genere, se dato), nell'ordine del percorso. */
+  function catalogGroup(group, genre = null) {
+    const cat = catalog();
+    return cat.filter((g) => groupOf(g) === group && (!genre || g.style === genre))
+      .map((g) => ({ g, w: wpmAt(g, g.bpm) }))
+      .sort((a, b) => a.g.level - b.g.level || a.w - b.w || cat.indexOf(a.g) - cat.indexOf(b.g))
+      .map((x) => x.g);
+  }
   const meterOf = (song) => ({ beatsPerBar: song.beatsPerBar || 4, pickup: song.pickup || 0 });
 
   // ---------- Testo della canzone ----------
@@ -212,6 +243,17 @@
   /** Testi da scrivere in modalità testo, una frase cantata per frase musicale. */
   const lyricTexts = (song) => song.lyrics.phrases.map((p) => p.text);
 
+  // ---------- Respiri ----------
+  /**
+   * Campo `rest` di una nota (battiti): l'ultima parte di `beats` è silenzio, un respiro senza tasto. La nota suona per
+   * `beats - rest`, la successiva cade comunque dopo `beats`. Valido solo se 0 < rest < beats; altrimenti si ignora.
+   */
+  const restOf = (n) => (n && n.rest > 0 && n.rest < n.beats ? n.rest : 0);
+  /** Battiti in cui la nota suona davvero (senza il respiro). */
+  const soundBeats = (n) => n.beats - restOf(n);
+  /** Copia il respiro sulla nota costruita solo se c'è: le note dei brani senza respiri restano identiche. */
+  function withRest(out, n) { const r = restOf(n); if (r) out.rest = r; return out; }
+
   /**
    * Brano pronto da suonare: testi (anche mirati) agganciati alle note, un carattere per nota.
    * lyrics = true: si scrive il testo della canzone, ogni nota ha il suo pezzo (`chars`) e suona alla prima lettera.
@@ -223,7 +265,7 @@
       const phrases = song.phrases.map((p, i) => {
         const lp = song.lyrics.phrases[i];
         const chunks = lyricChunks(lp, p.notes.length);
-        const ph = { text: lp.text, start, notes: p.notes.map((n, j) => ({ midi: n.midi, beats: n.beats, ch: Array.from(chunks[j])[0], chars: Array.from(chunks[j]) })) };
+        const ph = { text: lp.text, start, notes: p.notes.map((n, j) => withRest({ midi: n.midi, beats: n.beats, ch: Array.from(chunks[j])[0], chars: Array.from(chunks[j]) }, n)) };
         start += p.notes.reduce((a, n) => a + n.beats, 0);
         return ph;
       });
@@ -236,7 +278,7 @@
       const text = tx[i];
       const chars = typeof text === 'string' ? Array.from(text) : null;
       if (!chars || chars.length !== p.notes.length) throw new Error(`frase ${i + 1}: ${chars && chars.length} caratteri per ${p.notes.length} note`);
-      const ph = { text, start, notes: p.notes.map((n, j) => ({ midi: n.midi, beats: n.beats, ch: chars[j] })) };
+      const ph = { text, start, notes: p.notes.map((n, j) => withRest({ midi: n.midi, beats: n.beats, ch: chars[j] }, n)) };
       start += p.notes.reduce((a, n) => a + n.beats, 0);
       return ph;
     });
@@ -251,12 +293,27 @@
   const BEETHOVEN_BPM = 160;
   const BPM_PRESETS = [{ bpm: 60 }, { bpm: 80 }, { bpm: 100 }, { bpm: BEETHOVEN_BPM, beethoven: true }];
   const BPM_CHOICES = BPM_PRESETS.map((p) => p.bpm);
-  const BPM_MIN = 40, BPM_MAX = 200;
-  /** Tempo scelto a mano: intero tra BPM_MIN e BPM_MAX; null se non è un numero. */
-  function clampBpm(x) {
+  // Limiti assoluti del tempo in battiti. Il vero minimo di un brano è in note al secondo (minBpm), non in battiti:
+  // un brano a sedicesimi può scendere molto sotto i 40 battiti senza sfaldarsi.
+  const BPM_MIN = 10, BPM_MAX = 200;
+  const MIN_NOTES_PER_SEC = 0.8;     // uguale a DDSuona.MIN_NOTES_PER_SEC di metrics.js (un test lo controlla)
+  /** Battiti totali e note di un brano. */
+  const sizeOf = (song) => song.phrases.reduce((a, p) => ({ beats: a.beats + p.notes.reduce((s, n) => s + n.beats, 0), notes: a.notes + p.notes.length }), { beats: 0, notes: 0 });
+  /**
+   * Tempo minimo del brano: quello che dà in media MIN_NOTES_PER_SEC note al secondo. Un brano già più lento di così
+   * al suo tempo non si rallenta (minimo = tempo del brano).
+   */
+  function minBpm(song) {
+    const { beats, notes } = sizeOf(song);
+    if (!notes || !beats) return BPM_MIN;
+    const b = Math.ceil((MIN_NOTES_PER_SEC * 60 * beats) / notes - 1e-9);
+    return Math.max(BPM_MIN, Math.min(Math.round(song.bpm), b));
+  }
+  /** Tempo scelto a mano: intero tra il minimo (del brano, se c'è) e BPM_MAX; null se non è un numero. */
+  function clampBpm(x, song = null) {
     const n = Number(x);
     if (x === '' || x === null || !Number.isFinite(n)) return null;
-    return Math.max(BPM_MIN, Math.min(BPM_MAX, Math.round(n)));
+    return Math.max(song ? minBpm(song) : BPM_MIN, Math.min(BPM_MAX, Math.round(n)));
   }
   // Il tempo si sceglie in percentuale del tempo del brano (così cambiando brano resta coerente): 50, 75, 100%.
   const PCT_PRESETS = [50, 75, 100];
@@ -267,8 +324,26 @@
     if (x === '' || x === null || x === undefined || !Number.isFinite(n)) return null;
     return Math.round(Math.max(PCT_MIN, Math.min(PCT_MAX, n)) * 10) / 10;
   }
-  /** Battiti al minuto per una percentuale del tempo del brano, sempre tra BPM_MIN e BPM_MAX. */
-  const bpmForPct = (song, pct) => clampBpm((song.bpm * (clampPct(pct) || 100)) / 100);
+  /** Battiti al minuto per una percentuale del tempo del brano, sempre tra il minimo del brano e BPM_MAX. */
+  const bpmForPct = (song, pct) => clampBpm((song.bpm * (clampPct(pct) || 100)) / 100, song);
+  /** Percentuale più bassa che il brano permette (il suo minimo in note al secondo). */
+  const minPct = (song) => Math.ceil((minBpm(song) / song.bpm) * 100 - 1e-9);
+  /**
+   * Tempo consigliato per iniziare, in percentuale del tempo del brano (passi di 5): quello scritto nel catalogo o,
+   * se manca, quello calcolato da metrics.js. Mai sotto il minimo del brano.
+   */
+  function recommendedPct(song) {
+    let p = Number.isFinite(song.recommendedPct) ? song.recommendedPct : null;
+    if (p === null) { const m = MX(); p = m ? m.metrics(song).recommendedPct : 100; }
+    return Math.max(p, minPct(song));
+  }
+  /** Parole al minuto (5 battute = 1 parola) richieste dal brano a quel tempo; col testo della canzone più lettere. */
+  function wpmAt(song, bpm, { lyrics = false } = {}) {
+    const m = MX();
+    if (m) return m.metrics(song, { bpm, lyrics: lyrics && !!song.lyrics }).wpm;
+    const { beats, notes } = sizeOf(song);
+    return Math.round(((notes / ((beats * 60) / bpm)) * 60) / 5 * 10) / 10;
+  }
   /** Percentuale del tempo del brano che corrisponde a un tempo in battiti (una cifra decimale). */
   const pctOf = (song, bpm) => Math.round((bpm / song.bpm) * 1000) / 10;
   const fmtPctTempo = (p) => `${String(Math.round(p)).replace('.', ',')}%`;
@@ -282,7 +357,7 @@
     const out = [];
     let beat = 0;
     for (let k = first; k <= last; k++) {
-      piece.phrases[k].notes.forEach((n, i) => { const e = { phrase: k, i, beat, beats: n.beats, ch: n.ch, midi: n.midi }; if (n.chars) e.chars = n.chars; out.push(e); beat += n.beats; });
+      piece.phrases[k].notes.forEach((n, i) => { const e = { phrase: k, i, beat, beats: n.beats, ch: n.ch, midi: n.midi }; if (n.chars) e.chars = n.chars; if (restOf(n)) e.rest = restOf(n); out.push(e); beat += n.beats; });
     }
     return out;
   }
@@ -303,7 +378,9 @@
       // minW[j]: spazio minimo per scrivere la sillaba (testo della canzone); vince anche sul tetto delle note lunghe
       const w = minW && minW[j] > lo ? minW[j] : lo;
       const g = Math.max(w, Math.min(Math.max(hi, w), n.beats * unit));
-      xs.push(x); gaps.push(g); bars.push(Math.max(3, g - step * STRIP.PAD));
+      // respiro: la barretta copre solo la parte che suona, il resto della distanza è silenzio
+      const full = g - step * STRIP.PAD;
+      xs.push(x); gaps.push(g); bars.push(Math.max(3, n.rest ? (full * (n.beats - n.rest)) / n.beats : full));
       x += g;
     });
     return { xs, gaps, bars, end: x, unit };
@@ -338,7 +415,8 @@
     const m = { ...meter, start: meter.start !== undefined ? meter.start : phrase.start || 0 };
     let t = 0;
     return phrase.notes.map((n, i) => {
-      const e = { ch: n.ch, midi: n.midi, t, dur: n.beats * beat, vel: expression(phrase.notes, i, m) };
+      const e = { ch: n.ch, midi: n.midi, t, dur: soundBeats(n) * beat, vel: expression(phrase.notes, i, m) };
+      if (restOf(n)) e.rest = restOf(n) * beat;
       t += n.beats * beat;
       return e;
     });
@@ -351,9 +429,21 @@
       const ev = schedule(ph, bpm, { ...piece, start: ph.start });
       ev.forEach((e, i) => out.push({ ...e, t: t0 + e.t, phrase: from + k, i }));
       const last = ev.at(-1);
-      t0 += last.t + last.dur;
+      t0 += last.t + last.dur + (last.rest || 0);   // il respiro finale della frase resta silenzio prima della successiva
     });
     return out;
+  }
+
+  /**
+   * Anteprima dalla nota `i` della frase `from` (striscia trascinata in ascolto): gli eventi del brano da lì, con gli
+   * istanti spostati in modo che la nota scelta cada a 0. whole = false: solo il resto di quella frase.
+   */
+  function scheduleFrom(piece, bpm, from = 0, i = 0, whole = true) {
+    const ev = whole ? schedulePiece(piece, bpm, from) : schedule(piece.phrases[from], bpm, piece).map((e, k) => ({ ...e, phrase: from, i: k }));
+    const k = ev.findIndex((e) => e.phrase === from && e.i === i);
+    if (k <= 0) return ev;
+    const t0 = ev[k].t;
+    return ev.slice(k).map((e) => ({ ...e, t: e.t - t0 }));
   }
 
   // ---------- Fraseggio (indipendente dal timbro) ----------
@@ -393,9 +483,14 @@
   // ---------- Modalità pianista ----------
   /** Note da tenere premute in modalità pianista: dalla minima (2 battiti) in su. */
   const HOLD_BEATS = 2;
-  const isLongNote = (beats) => beats >= HOLD_BEATS - 1e-9;
+  const isLongNote = (beats) => beats >= HOLD_BEATS - 1e-9;   // chi chiama passa i battiti che suonano (soundBeats)
   /** Tetto della tenuta in secondi: durata scritta + 1 battito, poi la nota si spegne comunque. */
   const holdCap = (beats, bpm) => ((beats + 1) * 60) / bpm;
+  /**
+   * Tetto della tenuta di una nota: durata scritta + 1 battito, ma una nota col respiro si spegne alla fine della parte
+   * che suona (il respiro resta silenzio anche tenendo premuto). Secondi.
+   */
+  const holdCapFor = (n, bpm) => (restOf(n) ? (soundBeats(n) * 60) / bpm : holdCap(n.beats, bpm));
   /** Tenuta riuscita: almeno il 75% della durata scritta. */
   const holdKept = (heldMs, beats, bpm) => heldMs >= 0.75 * (beats * 60000) / bpm - 1e-6;
 
@@ -430,6 +525,8 @@
       this.waits = 0;                // attese lunghe dello scorrimento escluse dal ritmo
       this._waitPending = false;
       this._gap = true;              // il prossimo intervallo non conta (inizio, pausa, ascolto, errore)
+      this.jumps = { back: 0, skipped: 0 };   // striscia trascinata: salti indietro e note saltate in avanti
+      this._attacked = new Set();    // note diverse suonate davvero (con i salti indietro una nota si ripete)
     }
     get phrase() { return this.piece.phrases[this.phraseIndex]; }
     get expected() { if (this.done) return null; const n = this.phrase.notes[this.pos]; return n.chars ? n.chars[this.sub] : n.ch; }
@@ -456,6 +553,29 @@
      * ritmo (come dopo una pausa o un ascolto) e, alla nota giusta, conta come attesa lunga esclusa.
      */
     markWait() { this._gap = true; this._waitPending = true; }
+    /** Il giro ha avuto salti (indietro o in avanti): non vale come record. */
+    get jumped() { return this.jumps.back > 0 || this.jumps.skipped > 0; }
+    /**
+     * Striscia trascinata mentre si scrive: si riparte dalla nota `j` del giro (0 = prima nota del giro). Un salto
+     * indietro si conta, uno in avanti conta le note saltate; il prossimo intervallo non entra nel ritmo.
+     * Restituisce true se la posizione è cambiata.
+     */
+    seek(j) {
+      if (this.done || !Number.isInteger(j)) return false;
+      const n = Math.max(0, Math.min(this.totalNotes - 1, j));
+      const cur = this.playedNotes;
+      if (n === cur && this.sub === 0) return false;
+      if (n < cur || (n === cur && this.sub > 0)) this.jumps.back++;
+      else this.jumps.skipped += n - cur;
+      let k = this.first, left = n;
+      while (left >= this.piece.phrases[k].notes.length) { left -= this.piece.phrases[k].notes.length; k++; }
+      this.phraseIndex = k;
+      this.pos = left;
+      this.sub = 0;
+      this._gap = true;
+      this._waitPending = false;
+      return true;
+    }
     /** result: ok (con la nota da suonare) | error | caps | ignored. Nessun avanzamento fuori da ok. */
     input(ch) {
       if (this.paused || this.done) return { result: 'ignored' };
@@ -481,6 +601,7 @@
       const note = { ...cur, vel: expression(this.phrase.notes, this.pos, { ...this.piece, start: this.phrase.start }) };
       delete note.chars;
       this.onsets.push({ t: this.now(), beats: note.beats, gap: this._gap });
+      this._attacked.add(this.playedNotes);
       if (this._waitPending) { this.waits++; this._waitPending = false; }
       this._gap = false;
       if (cur.chars && cur.chars.length > 1) { this.sub = 1; return { result: 'ok', char: exp, note, phraseDone: false, done: false }; }
@@ -504,9 +625,10 @@
       return {
         song: this.song.id, bpm, rhythm: rhythmStats(this.onsets),
         accuracy: this.keystrokes ? Math.round((ok / this.keystrokes) * 1000) / 10 : 100,
-        errors: this.errors, keyErrors: { ...this.keyErrors }, activeMs: this.activeMs(),
+        errors: this.errors, keystrokes: this.keystrokes, keyErrors: { ...this.keyErrors }, activeMs: this.activeMs(),
         notes: this.totalNotes, target: this.target, texts: this.texts, only: this.only,
         worst: worstLetter(this.keyErrors), waits: this.waits, mode: this.lyrics ? 'testo' : null,
+        jumps: { ...this.jumps }, attacked: this._attacked.size,
       };
     }
   }
@@ -572,6 +694,8 @@
     const r = s.rhythm;
     const pct = pctOf(song, bpm);
     const at = (p) => `${fmtPctTempo(p)} del brano (${bpmForPct(song, p)} battiti al minuto)`;
+    // note saltate trascinando la striscia: esercizio parziale, niente passo avanti né brano successivo
+    if (s.jumps && s.jumps.skipped) return { kind: 'again', text: 'Hai saltato delle note: per un giro che conta suonalo dall\'inizio alla fine senza spostare la striscia.' };
     if (s.accuracy < 95) {
       const L = reviewLetterOf(s.keyErrors) || (s.worst && reviewable(s.worst.ch.toLowerCase()) ? { ch: s.worst.ch.toLowerCase() } : null);
       if (L) return { kind: 'review', letter: L.ch, text: `Prima la precisione: ripassa la «${L.ch}», stessa melodia, parole piene di quella lettera.` };
@@ -586,9 +710,10 @@
     if (!rhythmMeasurable(r)) {
       const why = r ? 'Il ritmo è troppo veloce per misurarlo' : 'Il ritmo non si è potuto misurare (poche note di seguito)';
       const tip = 'lascia acceso lo scorrimento e premi quando il cerchio si chiude.';
-      if (phrase) return { kind: 'whole', text: `Note tutte giuste. ${why}: ${tip} Poi prova il brano intero.` };
-      if (next) return { kind: 'next', song: next.id, text: `Note tutte giuste. ${why}: ${tip} Oppure prova «${next.title}» (livello ${next.level} di ${maxLevel()}).` };
-      return { kind: 'again', text: `Note tutte giuste. ${why}: ${tip}` };
+      const ok = s.errors ? 'Precisione dal 95% in su.' : 'Note tutte giuste.';
+      if (phrase) return { kind: 'whole', text: `${ok} ${why}: ${tip} Poi prova il brano intero.` };
+      if (next) return { kind: 'next', song: next.id, text: `${ok} ${why}: ${tip} Oppure prova «${next.title}» (livello ${next.level} di ${maxLevel()}).` };
+      return { kind: 'again', text: `${ok} ${why}: ${tip}` };
     }
     if (r.steady < 75) return { kind: 'again', text: `Rifallo al ${at(pct)}: le note giuste ci sono, prova a dare a ognuna la sua durata (regolarità ${r.steady}%).` };
     if (r.bpm < bpm * 0.9) return { kind: 'again', text: `Rifallo al ${at(pct)}: hai suonato a circa ${r.bpm} battiti al minuto. Premi quando il cerchio si chiude.` };
@@ -602,6 +727,52 @@
     return { kind: 'again', text: 'Pulito e al tempo del brano: hai finito il percorso. Rifallo quando vuoi, o prova un brano a scelta.' };
   }
 
+  /** Arrotondamento dell'intonazione come nel riepilogo (una cifra decimale). */
+  const accOf = (ok, keys) => (keys ? Math.round((ok / keys) * 1000) / 10 : 100);
+  /**
+   * Stonature in meno che sarebbero servite per arrivare al 95% (0 se ci sei già). Con una stonatura in meno c'è
+   * anche un tasto in meno: l'intonazione si ricalcola su keystrokes - n.
+   */
+  function missingFor95(s) {
+    const keys = s.keystrokes !== undefined ? s.keystrokes : null;
+    if (keys === null || s.accuracy >= 95) return 0;
+    const ok = keys - s.errors;
+    for (let n = 1; n <= s.errors; n++) if (accOf(ok, keys - n) >= 95) return n;
+    return s.errors;
+  }
+  /**
+   * Una frase che dice com'è andata, prima dei numeri. s: riepilogo; ctx: { song, bpm }.
+   * Il passo successivo lo dice advice(); qui solo il verdetto.
+   */
+  function verdict(s, { song, bpm } = {}) {
+    const notes = s.notes;
+    if (s.jumps && s.jumps.skipped) {
+      // note diverse suonate davvero (i salti ripetuti non le sommano due volte)
+      const done = Number.isInteger(s.attacked) ? s.attacked : Math.max(0, notes - s.jumps.skipped);
+      return `Giro parziale: ${plural(done, 'nota suonata', 'note suonate')} su ${notes}, ${plural(s.errors, 'stonatura', 'stonature')}.`;
+    }
+    if (s.accuracy >= 95) {
+      const r = s.rhythm;
+      // stessi limiti del consiglio: dal 90% al 115% del tempo scelto
+      const steady = rhythmMeasurable(r) && r.steady >= 75 && (!bpm || (r.bpm >= bpm * 0.9 && r.bpm <= bpm * 1.15));
+      if (!s.errors) return steady ? `Pulito e a tempo: ${notes} note, nessuna stonatura.` : `Tutte le ${notes} note giuste, nessuna stonatura.`;
+      return `${steady ? 'Pulito e a tempo' : 'Pulito'}: ${plural(s.errors, 'stonatura', 'stonature')} su ${notes} note.`;
+    }
+    const n = missingFor95(s);
+    const head = `Intonazione ${fmtPct(s.accuracy)}`;
+    if (n === 1) return `${head}: con 1 stonatura in meno saresti al 95%.`;
+    if (n > 1 && n <= 3) return `${head}: con ${n} stonature in meno saresti al 95%.`;
+    return `${head}: ${plural(s.errors, 'stonatura', 'stonature')} su ${notes} note. Prima la precisione, poi la velocità.`;
+  }
+  /** Frase sul perché un giro con la striscia trascinata non vale come record ('' se non ci sono salti). */
+  function jumpText(j) {
+    if (!j || (!j.back && !j.skipped)) return '';
+    const parts = [];
+    if (j.back) parts.push(j.back === 1 ? 'indietro 1 volta' : `indietro ${j.back} volte`);
+    if (j.skipped) parts.push(j.skipped === 1 ? 'avanti di 1 nota' : `avanti di ${j.skipped} note`);
+    return `Hai spostato la striscia ${parts.join(' e ')}: questo giro non vale come record.`;
+  }
+
   /** Lettere che si possono ripassare dopo un giro: quelle del brano e quelle del testo appena suonato. */
   function reviewLetters(song, texts = []) {
     return [...new Set([...lettersOf(song), ...Array.from(texts.join('').toLowerCase()).filter(reviewable)])].sort();
@@ -611,9 +782,12 @@
   const scopeKey = (s) => `${s.song || 'ode'}${s.mode ? '~' + s.mode : ''}/${s.only === null || s.only === undefined ? 'brano' : `frase-${s.only + 1}`}`;
   /** Chiave dei record: il testo della canzone ha record suoi (più lettere che note, non si confronta con le parole). */
   const recordKey = (s) => (s.mode === 'testo' ? `${s.song}~testo` : s.song);
+  const jumpedRun = (s) => !!(s && s.jumps && (s.jumps.back || s.jumps.skipped));
+  /** Ultimo giro confrontabile: stesso ambito e nessuno dei due con la striscia spostata (sarebbero giri diversi). */
   function previousOfScope(history, s) {
+    if (jumpedRun(s)) return null;
     const k = scopeKey(s);
-    for (let i = history.length - 1; i >= 0; i--) if (scopeKey(history[i]) === k) return history[i];
+    for (let i = history.length - 1; i >= 0; i--) if (scopeKey(history[i]) === k && !jumpedRun(history[i])) return history[i];
     return null;
   }
 
@@ -662,7 +836,10 @@
   // ---------- Progressi (solo nel browser, solo dati aggregati) ----------
   // Per brano: migliore intonazione, miglior tempo misurato e regolare, giri completi, data dell'ultima prova;
   // in più il tempo scelto e l'ultimo brano. Nessun testo digitato, nessun dato verso la rete.
-  const STORE_KEY = 'dieciDita.suona.v1';
+  // v2: tempo per brano (`tempos`). La chiave cambia perché una scheda aperta con la versione precedente riscriverebbe
+  // la v1 senza `tempos`; la v1 si importa finché la v2 non esiste, poi non si legge più (nemmeno dopo l'azzeramento).
+  const STORE_KEY = 'dieciDita.suona.v2';
+  const LEGACY_KEY = 'dieciDita.suona.v1';
   /** Data AAAA-MM-GG che esiste davvero (niente 99/99, niente 30 febbraio). */
   function validDay(x) {
     if (typeof x !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(x)) return false;
@@ -680,23 +857,60 @@
     const tempo = acc !== null && acc >= 95 ? num(o.bestTempo, 1, RHYTHM_MAX) : null;
     return { bestAccuracy: acc, bestTempo: tempo, runs, last: validDay(o.last) ? o.last : null };
   }
+  // ---------- Preferenze delle mani 3D (inquadratura, stile, pelle…: le valida per bene js/mani3d/settings.js) ----------
+  const HAND_MODES = ['specchio', 'avanti'];
+  const shortStr = (x) => (typeof x === 'string' && /^[#a-z0-9-]{1,24}$/i.test(x) ? x : undefined);
+  const unit = (x, lo, hi) => (typeof x === 'number' && Number.isFinite(x) && x >= lo && x <= hi ? x : undefined);
+  /** Aspetto delle mani: solo le chiavi note, solo stringhe brevi e numeri in scala; il resto si scarta. */
+  function cleanHandsLook(l) {
+    if (!l || typeof l !== 'object' || Array.isArray(l)) return null;
+    const out = {};
+    const put = (o, k, v) => { if (v !== undefined) o[k] = v; };
+    put(out, 'cam', shortStr(l.cam));
+    put(out, 'style', shortStr(l.style));
+    put(out, 'opacity', unit(l.opacity, 0, 1));
+    put(out, 'skin', shortStr(l.skin));
+    if (l.nail && typeof l.nail === 'object') { const n = {}; put(n, 'mode', shortStr(l.nail.mode)); put(n, 'color', shortStr(l.nail.color)); out.nail = n; }
+    if (l.hair && typeof l.hair === 'object') { const h = {}; put(h, 'amount', unit(l.hair.amount, 0, 1)); put(h, 'color', shortStr(l.hair.color)); out.hair = h; }
+    put(out, 'build', unit(l.build, -1, 1));
+    return out;
+  }
+  function cleanHands(h) {
+    const out = { on: true, mode: 'specchio', look: null };
+    if (!h || typeof h !== 'object' || Array.isArray(h)) return out;
+    if (h.on === false) out.on = false;
+    if (HAND_MODES.includes(h.mode)) out.mode = h.mode;
+    out.look = cleanHandsLook(h.look);
+    return out;
+  }
+
   function cleanProgress(d) {
-    const out = { v: 1, pct: null, lastSong: null, layout: null, guide: false, scroll: true, pianist: false, lyrics: false, songs: {} };
-    if (!d || typeof d !== 'object' || Array.isArray(d) || d.v !== 1) return out;
-    out.pct = clampPct(num(d.pct, PCT_MIN, PCT_MAX));
+    // tempos: tempo scelto per ogni brano, in percentuale del suo tempo (senza voce = si parte dal consigliato)
+    const out = { v: 2, tempos: {}, lastSong: null, layout: null, guide: false, scroll: true, pianist: false, lyrics: false, hands: cleanHands(null), songs: {} };
+    if (!d || typeof d !== 'object' || Array.isArray(d) || (d.v !== 1 && d.v !== 2)) return out;
     out.lastSong = typeof d.lastSong === 'string' && d.lastSong ? d.lastSong : null;
-    // versione precedente: tempo salvato in battiti (bpm). Diventa la percentuale del brano salvato (o dell'Inno,
-    // il brano di allora quando non ce n'era uno); i record non cambiano.
-    if (out.pct === null && d.pct === undefined) {
-      const b = num(d.bpm, BPM_MIN, BPM_MAX);
-      const g = b === null ? null : out.lastSong ? songById(out.lastSong) : ODE_SONG;
-      if (g) out.pct = clampPct(pctOf(g, Math.round(b)));
+    if (d.tempos && typeof d.tempos === 'object' && !Array.isArray(d.tempos)) {
+      for (const [id, p] of Object.entries(d.tempos)) { const c = clampPct(num(p, PCT_MIN, PCT_MAX)); if (id && c !== null) out.tempos[id] = c; }
+    }
+    // versioni precedenti: un tempo solo per tutti i brani, in percentuale (pct) o ancora prima in battiti (bpm).
+    // Diventa il tempo del brano salvato (o dell'Inno, il brano di allora quando non ce n'era uno); gli altri brani
+    // partono dal tempo consigliato. I record non cambiano.
+    const legacyId = out.lastSong || 'ode';
+    if (out.tempos[legacyId] === undefined) {
+      let p = clampPct(num(d.pct, PCT_MIN, PCT_MAX));
+      if (p === null && d.pct === undefined) {
+        const b = num(d.bpm, BPM_MIN, BPM_MAX);
+        const g = b === null ? null : songById(legacyId);
+        if (g) p = clampPct(pctOf(g, Math.round(b)));
+      }
+      if (p !== null) out.tempos[legacyId] = p;
     }
     out.layout = LAYOUT_IDS.includes(d.layout) ? d.layout : null;
     out.guide = d.guide === true;
     out.scroll = d.scroll !== false;
     out.pianist = d.pianist === true;
     out.lyrics = d.lyrics === true;
+    out.hands = cleanHands(d.hands);
     if (d.songs && typeof d.songs === 'object' && !Array.isArray(d.songs)) {
       for (const [id, e] of Object.entries(d.songs)) { const c = cleanEntry(e); if (id && c.runs) out.songs[id] = c; }
     }
@@ -726,7 +940,10 @@
     _read() {
       if (!this.storage) return { ok: false, data: null };
       let raw;
-      try { raw = this.storage.getItem(STORE_KEY); } catch (e) { return { ok: false, data: null }; }
+      try {
+        raw = this.storage.getItem(STORE_KEY);
+        if (raw === null) raw = this.storage.getItem(LEGACY_KEY);     // importazione dalla v1 (sola lettura)
+      } catch (e) { return { ok: false, data: null }; }
       let parsed = null;
       try { parsed = raw ? JSON.parse(raw) : null; } catch (e) { parsed = null; }
       return { ok: true, data: cleanProgress(parsed) };
@@ -741,13 +958,16 @@
     }
     /** Rilegge (per esempio dopo un evento storage di un'altra scheda), senza perdere le modifiche non salvate. */
     reload() { const r = this._read(); if (r.ok) this._base = r.data; this._replay(); return r.ok; }
-    get pct() { return this.data.pct; }
+    /** Tempo scelto per il brano (percentuale del suo tempo) o null se non è mai stato scelto. */
+    tempo(id) { return this.data.tempos[id] !== undefined ? this.data.tempos[id] : null; }
     get lastSong() { return this.data.lastSong; }
     get layout() { return this.data.layout; }
     get guideSeen() { return this.data.guide; }
     get scroll() { return this.data.scroll; }
     get pianist() { return this.data.pianist; }
     get lyrics() { return this.data.lyrics; }
+    /** Mani 3D: { on (3D o tastiera piatta), mode ('specchio' | 'avanti'), look (aspetto o null) }. */
+    get hands() { return JSON.parse(JSON.stringify(this.data.hands)); }
     song(id) { return this.data.songs[id] ? { ...this.data.songs[id] } : null; }
     /** Applica una modifica ai dati appena riletti (più quelle in coda) e prova a scrivere tutto. */
     _change(op) {
@@ -764,23 +984,30 @@
       } catch (e) { this.saved = false; }
       return out;
     }
-    setPct(p) { this._change((d) => { d.pct = clampPct(p); }); }
+    setTempo(id, p) { const c = clampPct(p); if (id && c !== null) this._change((d) => { d.tempos[id] = c; }); }
     setLayout(id) { if (LAYOUT_IDS.includes(id)) this._change((d) => { d.layout = id; }); }
     setGuideSeen() { this._change((d) => { d.guide = true; }); }
     setScroll(on) { this._change((d) => { d.scroll = !!on; }); }
     setPianist(on) { this._change((d) => { d.pianist = !!on; }); }
     setLyrics(on) { this._change((d) => { d.lyrics = !!on; }); }
+    /** Aggiorna le preferenze delle mani con le sole chiavi date (on, mode, look). */
+    setHands(patch) { this._change((d) => { d.hands = cleanHands({ ...d.hands, ...patch }); }); }
     setLastSong(id) { this._change((d) => { d.lastSong = id; }); }
     /**
      * Registra un giro. Brano e tempo attivi (in percentuale del brano) si ricordano sempre (anche dopo un azzeramento); come giro del brano
-     * contano solo quelli interi, ripassi mirati compresi (stessa melodia), non le frasi da sole. Il tempo vale come
-     * record solo se misurabile, regolare (≥75%) e con intonazione ≥95%. Restituisce { prev, entry, first, records, saved } o null.
+     * contano solo quelli interi, ripassi mirati compresi (stessa melodia), non le frasi da sole né i giri con la
+     * striscia spostata (salti indietro o in avanti). Il tempo vale come record solo se misurabile, regolare (≥75%) e
+     * con intonazione ≥95%. Restituisce { prev, entry, first, records, saved }, { jumped: true, … } o null.
      */
     record(s, day, { pct = null } = {}) {
       const out = this._change((d) => {
         d.lastSong = s.song;
-        if (pct !== null) d.pct = clampPct(pct);
+        if (pct !== null && clampPct(pct) !== null) d.tempos[s.song] = clampPct(pct);
         if (s.only !== null && s.only !== undefined) return null;
+        if (s.jumps && (s.jumps.back || s.jumps.skipped)) {
+          const prev = cleanEntry(d.songs[recordKey(s)]);
+          return { prev, entry: { ...prev }, first: false, records: { accuracy: false, tempo: false }, jumped: true };
+        }
         const key = recordKey(s);
         const prev = cleanEntry(d.songs[key]);
         const e = { ...prev, runs: prev.runs + 1, last: validDay(day) ? day : null };
@@ -801,17 +1028,16 @@
       return out;
     }
     /**
-     * Azzera progressi, tempo scelto e ultimo brano. Le preferenze (tastiera, guida vista, scorrimento, pianista, testo) restano.
+     * Azzera progressi, tempi scelti e ultimo brano. Le preferenze (tastiera, guida vista, scorrimento, pianista, testo, mani) restano.
      * true solo se i progressi sono davvero spariti dallo storage (o non c'era storage).
      */
     reset() {
-      const keep = { layout: this.data.layout, guide: this.data.guide, scroll: this.data.scroll, pianist: this.data.pianist, lyrics: this.data.lyrics };
-      const prefs = keep.layout !== null || keep.guide || !keep.scroll || keep.pianist || keep.lyrics;
+      const keep = { layout: this.data.layout, guide: this.data.guide, scroll: this.data.scroll, pianist: this.data.pianist, lyrics: this.data.lyrics, hands: this.data.hands };
       const fresh = { ...cleanProgress(null), ...keep };
       if (this.storage) {
         try {
-          if (prefs) this.storage.setItem(STORE_KEY, JSON.stringify(fresh));
-          else this.storage.removeItem(STORE_KEY);
+          // si scrive sempre la v2 (mai cancellarla): altrimenti alla prossima apertura tornerebbero i dati della v1
+          this.storage.setItem(STORE_KEY, JSON.stringify(fresh));
         } catch (e) { this.reload(); return false; }
         this.saved = true;
       }
@@ -842,11 +1068,13 @@
   const api = {
     PHRASE_SIZES, RHYTHM, expression, BASE_TEXTS, WORDS, BPM_CHOICES, BPM_PRESETS, BEETHOVEN_BPM, BPM_MIN, BPM_MAX, clampBpm,
     cueAfter, scopeKey, previousOfScope, score, catalog, songById, schedulePiece, lettersOf, rhythmStats, advice, ODE_SONG,
-    barPos, rhythmMeasurable, reviewLetters, RHYTHM_MAX, STORE_KEY, ProgressStore, validDay, buildPiece, schedule, compose, targetedTexts,
+    barPos, rhythmMeasurable, reviewLetters, RHYTHM_MAX, STORE_KEY, LEGACY_KEY, ProgressStore, holdCapFor, validDay, buildPiece, schedule, compose, targetedTexts,
     SuonaRun, worstLetter, compareText, fmtPct, fmtTime, noteName,
     PCT_PRESETS, PCT_MIN, PCT_MAX, clampPct, bpmForPct, pctOf, fmtPctTempo, timeline, STRIP, stripLayout, shortestBeats, followAt,
     lyricChunks, lyricsProblem, hasLyrics, lyricTexts, HOLD_BEATS, isLongNote, holdCap, holdKept, recordKey, songProblem,
     LAYOUT_IDS, LAYOUT_NAMES, maxLevel, strokesFor, fingerFor, availability, availabilityText, reviewLetterOf, nextSong,
+    MIN_NOTES_PER_SEC, minBpm, minPct, recommendedPct, wpmAt, restOf, soundBeats, scheduleFrom, missingFor95, verdict, jumpText,
+    DEFAULT_SONG, defaultSong, GENRES, genreOf, GROUPS, groupOf, catalogGroup,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DDSuona = Object.assign(root.DDSuona || {}, api);

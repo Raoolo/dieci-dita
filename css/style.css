@@ -22,15 +22,19 @@ body { min-height: 100vh; }
 main { max-width: 1100px; margin: 0 auto; padding: 1rem 1.2rem 3rem; }
 .hidden { display: none !important; }
 
-.topbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .7rem 1.2rem; background: var(--panel); border-bottom: 1px solid #2c3444; flex-wrap: wrap; }
-.topbar h1 { font-size: 1.4rem; margin: 0; letter-spacing: .5px; color: var(--accent); }
-.topbar h1 small { font-size: .8rem; color: var(--muted); font-family: system-ui, sans-serif; margin-left: .4rem; font-style: italic; }
-button.icon.on { border-color: var(--accent); box-shadow: 0 0 10px var(--accent); }
+/* barra degli strumenti della pagina, sotto l'intestazione comune (css/nav.css) */
+.topbar { display: flex; align-items: center; justify-content: flex-start; gap: .6rem 1rem; padding: .55rem clamp(1rem, 3vw, 2.2rem); background: var(--panel); border-bottom: 1px solid #2f2639; flex-wrap: wrap; }
+.tool-buttons { display: inline-flex; gap: .4rem; align-self: flex-end; }
+button.icon { display: inline-flex; align-items: center; gap: .35rem; font-size: .9rem; padding: .4rem .65rem; }
+button.icon svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+button.icon.on { border-color: var(--accent); color: var(--accent); background: #e8b85a1a; }
+.to-suona { display: inline-flex; align-items: center; gap: .3rem; color: var(--accent); font-weight: 600; text-decoration: none; padding: .35rem .75rem; border: 1px solid var(--accent); border-radius: 10px; font-size: .95rem; }
+.to-suona:hover { background: #e8b85a1a; }
+.to-suona svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .controls { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; }
 .controls label { font-size: .85rem; color: var(--muted); display: flex; flex-direction: column; gap: .15rem; }
 select, button { font: inherit; background: var(--panel2); color: var(--text); border: 1px solid #38415a; border-radius: 8px; padding: .4rem .7rem; cursor: pointer; }
 button:hover { border-color: var(--accent); }
-button.icon { font-size: 1.2rem; padding: .3rem .6rem; }
 button.primary { background: var(--accent); color: #0b1016; border-color: var(--accent); font-weight: 600; }
 button.danger { background: transparent; color: var(--err); border-color: var(--err); margin-top: 1.5rem; }
 
@@ -263,3 +267,11 @@ th { color: var(--muted); font-weight: 500; }
 .prova-studies { display: flex; flex-wrap: wrap; gap: .35rem; }
 .prova-nav .prova-studies button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .stage-card.prova .prova-studies .lbl { color: var(--muted); font-size: .8rem; align-self: center; }
+.free-write textarea::placeholder { color: #a99bb3; }
+/* barra degli strumenti su schermi stretti: i pulsanti vanno a capo, solo l'icona */
+.tool-buttons { flex-wrap: wrap; }
+@media (max-width: 720px) {
+  .tool-buttons button.icon span { display: none; }
+  .controls select { max-width: 100%; }
+  .to-suona { font-size: .85rem; padding: .3rem .6rem; }
+}

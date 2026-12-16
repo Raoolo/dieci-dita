@@ -3,12 +3,24 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Dieci Dita — la tastiera è il tuo strumento</title>
+  <title>Lezioni · Dieci dita</title>
+  <link rel="stylesheet" href="css/nav.css">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <header class="topbar">
-    <h1>🎹 Dieci Dita <small>scuola di tastiera</small></h1>
+  <header class="site">
+    <a href="index.html" class="site-brand">Dieci dita</a>
+    <nav class="site-nav" aria-label="Pagine">
+      <a href="suona.html">Suona</a>
+      <a href="index.html" aria-current="page">Lezioni</a>
+      <a href="lab.html">Laboratorio</a>
+    </nav>
+    <div class="site-tools">
+      <a class="to-suona" href="suona.html">Suona un brano vero
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></a>
+    </div>
+  </header>
+  <div class="topbar">
     <div class="controls">
       <label>Testo
         <select id="sel-lang">
@@ -24,20 +36,26 @@
       </label>
       <label>Suono
         <select id="sel-sound" title="Come suonano i tasti">
-          <option value="band">🎹 band (strumenti veri, pilot)</option>
-          <option value="groove">🥁 groove (sintetico)</option>
-          <option value="tune">🎵 brano famoso</option>
-          <option value="melody">🎶 melodia per parola</option>
-          <option value="letter">🔤 una nota per lettera</option>
-          <option value="off">🔇 muto</option>
+          <option value="band">Pianoforte e base (strumenti campionati)</option>
+          <option value="groove">Base ritmica (suoni sintetici)</option>
+          <option value="tune">Brano famoso</option>
+          <option value="melody">Melodia per parola</option>
+          <option value="letter">Una nota per lettera</option>
+          <option value="off">Muto</option>
         </select>
       </label>
-      <button id="btn-music" class="icon" title="Musica di sottofondo">🎵</button>
-      <button id="btn-help" class="icon" title="Minicorso">❓</button>
-      <button id="btn-stats" class="icon" title="Statistiche">📊</button>
-      <button id="btn-map" class="icon" title="Repertorio">🎼</button>
+      <span class="tool-buttons">
+        <button id="btn-music" class="icon" title="Musica di sottofondo" aria-label="Musica di sottofondo">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg><span>Sottofondo</span></button>
+        <button id="btn-help" class="icon" title="Minicorso" aria-label="Minicorso">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6"/><path d="M12 17h.01"/></svg><span>Minicorso</span></button>
+        <button id="btn-stats" class="icon" title="Statistiche" aria-label="Statistiche">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-7"/></svg><span>Statistiche</span></button>
+        <button id="btn-map" class="icon" title="Repertorio delle lezioni" aria-label="Repertorio delle lezioni">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg><span>Repertorio</span></button>
+      </span>
     </div>
-  </header>
+  </div>
 
   <div id="prova-banner" class="prova-banner hidden" role="note" aria-label="Versione di prova">
     <strong>Versione di prova</strong>
@@ -60,12 +78,12 @@
         con almeno <strong>94% di intonazione</strong> per sbloccare la successiva. Le ultime tre, i brani
         veri, sono sempre aperte.</p>
       <section class="free-write">
-        <h3>✍️ Scrittura libera <small>prova come suona una frase tua</small></h3>
+        <h3>Scrittura libera <small>prova come suona una frase tua</small></h3>
         <textarea id="free-text" rows="2" placeholder="Scrivi qui una frase, poi ascoltala o suonala scrivendola…"></textarea>
         <div class="free-actions">
-          <button id="free-listen">🔊 Ascolta</button>
-          <button id="free-play" class="primary">🎹 Suonala scrivendola</button>
-          <span class="hint">Usa il selettore <b>Suono</b> in alto per confrontare groove, brano famoso, melodia per parola e nota per lettera.</span>
+          <button id="free-listen">Ascolta</button>
+          <button id="free-play" class="primary">Suonala scrivendola</button>
+          <span class="hint">Usa il selettore <b>Suono</b> in alto per confrontare base ritmica, brano famoso, melodia per parola e nota per lettera.</span>
         </div>
       </section>
       <div id="stage-grid" class="stage-grid"></div>
@@ -111,15 +129,15 @@
 
       <div class="zones">
         <section class="zone zone-score" aria-label="Spartito">
-          <div class="zone-title">🎼 Spartito <small>tieni gli occhi qui</small>
-            <button id="btn-notation" class="small" title="Mostra note sopra le lettere e pentagramma">♫ note</button></div>
+          <div class="zone-title">Spartito <small>tieni gli occhi qui</small>
+            <button id="btn-notation" class="small" title="Mostra note sopra le lettere e pentagramma">Note</button></div>
           <div id="text-box" class="text-box" tabindex="0"></div>
           <input id="catcher" class="catcher" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="area di battitura">
           <div id="next-hint" class="next-hint"></div>
           <div id="stave" class="stave" aria-hidden="true"></div>
         </section>
         <section class="zone zone-instrument" aria-label="Strumento">
-          <div class="zone-title">🎹 Strumento <small>riferimento: guardalo sempre meno</small>
+          <div class="zone-title">Strumento <small>riferimento: guardalo sempre meno</small>
             <button id="btn-hide-kb" class="small">Nascondi</button></div>
           <div id="instrument-body">
             <div id="keyboard" class="keyboard"></div>
@@ -141,14 +159,14 @@
         </div>
         <p id="res-msg"></p>
         <div class="actions">
-          <button id="btn-listen">🔊 Riascolta</button>
-          <button id="btn-retry">↻ Ripeti</button>
+          <button id="btn-listen">Riascolta</button>
+          <button id="btn-retry">Ripeti</button>
           <button id="btn-next" class="primary">Avanti →</button>
         </div>
       </div>
     </div>
 
-    <!-- Minicorso (prima visita o pulsante ❓) -->
+    <!-- Minicorso (prima visita o pulsante Minicorso) -->
     <div id="onboarding" class="overlay hidden">
       <div class="card course">
         <div class="course-steps">

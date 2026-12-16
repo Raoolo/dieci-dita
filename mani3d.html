@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Mani in 3D (prova) · Dieci dita</title>
+  <style>
+    @font-face {
+      font-family: "Bodoni Moda"; font-style: normal; font-weight: 400 900; font-display: swap;
+      src: url("fonts/bodoni-moda-latin.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Atkinson Hyperlegible Next"; font-style: normal; font-weight: 300 700; font-display: swap;
+      src: url("fonts/atkinson-hyperlegible-next-latin.woff2") format("woff2");
+    }
+    :root {
+      --night: #140f18; --line: #3a2f40; --text: #f1e9dc; --muted: #b6a8b9;
+      --brass: #e2b45c; --brass-ink: #2a1b05; --paper: #f4ecdc; --ink: #241a25; --ink-done: #a39299;
+      --f-lp: #b78ad8; --f-lr: #6eb2d8; --f-lm: #6fc293; --f-li: #e2b45c;
+      --f-ri: #e59a6b; --f-rm: #6fc293; --f-rr: #6eb2d8; --f-rp: #b78ad8; --f-th: #c9bdd2;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      background: radial-gradient(1200px 520px at 50% -120px, #2c2034 0%, transparent 70%), var(--night);
+      color: var(--text); font-family: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+      display: grid; grid-template-rows: auto auto auto 1fr; overflow: hidden;
+    }
+    header { display: flex; align-items: center; gap: 1rem; padding: .55rem 1.1rem; flex-wrap: wrap; }
+    .brand { display: flex; align-items: baseline; gap: .6rem; margin-right: auto; }
+    .brand a { font-family: "Bodoni Moda", serif; font-size: 1.35rem; color: var(--text); text-decoration: none; }
+    .brand span { color: var(--muted); font-size: .9rem; }
+    .group { display: flex; gap: .25rem; border: 1px solid var(--line); border-radius: 999px; padding: .2rem; }
+    button {
+      font: inherit; color: var(--text); background: transparent; border: 0; border-radius: 999px;
+      padding: .35rem .85rem; cursor: pointer;
+    }
+    button[aria-checked="true"] { background: #2a1f2e; color: var(--brass); }
+    button:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+    #play {
+      background: var(--brass); color: var(--brass-ink); font-weight: 700; min-width: 7.5rem;
+      display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
+    }
+    #play svg { width: 1rem; height: 1rem; fill: currentColor; }
+    #play[disabled] { opacity: .55; cursor: wait; }
+    .state { color: var(--muted); font-size: .85rem; min-width: 12rem; }
+    .lyric {
+      justify-self: center; margin: .1rem 0 0; padding: .35rem 1.2rem; border-radius: 12px;
+      background: var(--paper); color: var(--ink); font-size: 1.45rem; letter-spacing: .04em;
+      font-family: "Atkinson Hyperlegible Next", system-ui, sans-serif; white-space: pre;
+    }
+    .lyric span { display: inline-block; min-width: .45em; text-align: center; border-bottom: 3px solid transparent; }
+    .lyric span.done { color: var(--ink-done); }
+    /* la lettera da suonare sembra il suo tasto acceso: colore del dito, inchiostro scuro */
+    .lyric span.now { background: var(--c, var(--brass)); color: #1d1622; border-radius: 6px; border-bottom-color: transparent; }
+    .cue {
+      position: absolute; z-index: 1; transform: translate(-50%, -100%); pointer-events: none;
+      min-width: 2.2rem; padding: .05rem .5rem .1rem; border-radius: 9px; text-align: center;
+      background: var(--c); color: #1d1622; font: 700 1.9rem/1.2 "Atkinson Hyperlegible Next", system-ui, sans-serif;
+      box-shadow: 0 4px 14px #0008; transition: background-color .15s;
+    }
+    .cue::after {
+      content: ""; position: absolute; left: 50%; bottom: -6px; margin-left: -6px;
+      border: 6px solid transparent; border-bottom: 0; border-top-color: var(--c);
+    }
+    .lyric span.sp { min-width: .6em; }
+    #stage { position: relative; min-height: 0; }
+    #stage::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 30%; pointer-events: none;
+      background: linear-gradient(to top, var(--night) 18%, transparent);
+    }
+    #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .fallback {
+      position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 2rem;
+      color: var(--muted); max-width: 40rem; margin: auto; line-height: 1.5;
+    }
+    .fallback a { color: var(--brass); }
+    .hidden { display: none !important; }
+    .views { display: grid; grid-template-columns: 1fr; gap: 0; padding: .35rem 0 0; }
+    body.split .views { grid-template-columns: 1fr 1fr; }
+    .view-set {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .35rem .9rem;
+      padding: .3rem .8rem; font-size: .85rem; color: var(--muted);
+    }
+    body.split .view-set + .view-set { border-left: 1px solid var(--line); }
+    .view-set .tag {
+      font-family: "Bodoni Moda", serif; font-weight: 700; color: var(--brass); font-size: 1.05rem; width: 1.2rem;
+    }
+    body:not(.split) .view-set .tag { display: none; }
+    .view-set label { display: inline-flex; align-items: center; gap: .35rem; }
+    .ends { font-size: .72rem; color: #9d8fa0; }
+    .pick { display: inline-flex; flex-direction: column; gap: .1rem; max-width: 19rem; }
+    .pick small { font-size: .72rem; line-height: 1.25; color: #9d8fa0; min-height: 1.8em; }
+    .variant { display: inline-flex; align-items: center; gap: .15rem; }
+    .variant .step { padding: .1rem .5rem; font-size: 1.1rem; line-height: 1; border: 1px solid var(--line); }
+    select, input[type="range"] { accent-color: var(--brass); }
+    select {
+      font: inherit; color: var(--text); background: #221a27; border: 1px solid var(--line); border-radius: 8px;
+      padding: .2rem .4rem;
+    }
+    input[type="range"] { width: 6.5rem; }
+    output { min-width: 2.6rem; color: var(--text); font-variant-numeric: tabular-nums; }
+    .swatches, .nail-colors { display: inline-flex; gap: .25rem; align-items: center; }
+    .sw {
+      width: 1.35rem; height: 1.35rem; padding: 0; border-radius: 50%; background: var(--c);
+      border: 2px solid #ffffff22; box-shadow: inset 0 0 0 1px #00000040;
+    }
+    .sw[aria-checked="true"], .sw[aria-pressed="true"] { border-color: var(--brass); box-shadow: 0 0 0 2px #e2b45c55; }
+    .sw.nail { width: 1.05rem; height: 1.05rem; border-radius: 40%; }
+    .nail-colors.off { opacity: .45; }
+    input[type="color"] { width: 1.6rem; height: 1.4rem; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
+    .ghost { border: 1px solid var(--line); }
+    .ghost[aria-pressed="true"] { background: #2a1f2e; color: var(--brass); }
+    .badge {
+      position: absolute; top: .6rem; z-index: 1; font-family: "Bodoni Moda", serif; font-weight: 700; font-size: 1.3rem;
+      color: var(--brass); opacity: .85; pointer-events: none;
+    }
+    .badge.a { left: .9rem; } .badge.b { left: calc(50% + .9rem); }
+    body:not(.split) .badge { display: none; }
+    #stage .split-line { position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--line); z-index: 1; }
+    body:not(.split) #stage .split-line { display: none; }
+    .credits { position: absolute; z-index: 1; right: .8rem; bottom: .4rem; color: #7d6f80; font-size: .72rem; }
+  </style>
+  <script type="importmap">
+    { "imports": {
+      "three": "./vendor/three/three.module.js",
+      "three/addons/": "./vendor/three/addons/"
+    } }
+  </script>
+</head>
+<body>
+  <header>
+    <div class="brand"><a href="index.html">Dieci dita</a><span>Mani in 3D · prova</span></div>
+    <div class="group" role="radiogroup" aria-label="Brano">
+      <button role="radio" data-song="fra-martino" aria-checked="true">Fra Martino</button>
+      <button role="radio" data-song="ode-completa" aria-checked="false">Inno alla gioia</button>
+    </div>
+    <div class="group" role="radiogroup" aria-label="Velocità">
+      <button role="radio" data-pct="50" aria-checked="false">50%</button>
+      <button role="radio" data-pct="100" aria-checked="true">100%</button>
+    </div>
+    <button id="play" type="button" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-play"><path d="M7 4.5v15l13-7.5z"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-pause hidden"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>
+      <span id="play-label">Guarda</span>
+    </button>
+    <button id="ab" type="button" class="ghost" aria-pressed="false"><span id="ab-label">Confronta A/B</span></button>
+    <button id="swap" type="button" class="ghost hidden" aria-label="Scambia le viste A e B">A ⇄ B</button>
+    <p id="state" class="state" role="status">Preparo le mani…</p>
+  </header>
+  <div class="views" aria-label="Aspetto delle mani">
+    <div id="view-a" class="view-set" role="group" aria-label="Vista A"></div>
+    <div id="view-b" class="view-set hidden" role="group" aria-label="Vista B"></div>
+  </div>
+  <p id="lyric" class="lyric" aria-label="Testo che le mani scrivono"></p>
+  <div id="stage">
+    <span class="badge a" aria-hidden="true">A</span><span class="badge b" aria-hidden="true">B</span>
+    <span class="split-line" aria-hidden="true"></span>
+    <span class="cue a" aria-hidden="true" hidden></span><span class="cue b" aria-hidden="true" hidden></span>
+    <div id="fallback" class="fallback hidden">
+      <p>Questo browser non riesce a disegnare la grafica 3D (WebGL spento o non disponibile), quindi le mani
+        non si possono mostrare qui.</p>
+      <p>Puoi esercitarti lo stesso in <a href="suona.html">Suona</a>, con le mani disegnate in piano.</p>
+    </div>
+    <p class="credits">Mani: WebXR Input Profiles (MIT) · Pianoforte: Salamander Grand Piano (CC BY 3.0) · three.js (MIT)</p>
+  </div>
+
+  <script src="js/music.js"></script>
+  <script src="js/layouts.js"></script>
+  <script src="js/suona/songs.js"></script>
+  <script src="js/suona/core.js"></script>
+  <script src="js/suona/piano.js"></script>
+  <script>
+    // da file:// i moduli e i modelli non si caricano: lo si dice subito invece di restare in attesa
+    if (location.protocol === 'file:') {
+      document.getElementById('state').textContent = 'Apri la pagina dal server';
+      const fb = document.getElementById('fallback');
+      fb.firstElementChild.textContent = 'Aperta come file, la pagina non può caricare le mani in 3D. Aprila dal server ' +
+        '(per esempio con ./serve.sh) all\'indirizzo http://localhost:8800/mani3d.html.';
+      fb.classList.remove('hidden');
+    }
+  </script>
+  <script type="module" src="js/mani3d/main.js"></script>
+</body>
+</html>

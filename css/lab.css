@@ -60,11 +60,9 @@ svg { stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round
 /* ---------- Barra ---------- */
 .bar {
   display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 1.5rem;
-  padding: .9rem clamp(1rem, 3vw, 2.2rem); border-bottom: 1px solid var(--line);
+  padding: .6rem clamp(1rem, 3vw, 2.2rem); border-bottom: 1px solid var(--line);
 }
-.brand { display: flex; align-items: baseline; gap: .6rem; }
-.brand-name { font-family: var(--display); font-size: 1.35rem; font-weight: 600; color: var(--brass); text-decoration: none; letter-spacing: -.01em; }
-.brand-sub { font-family: var(--display); font-style: italic; color: var(--muted); }
+/* nome e voci delle pagine: css/nav.css (stessa intestazione di Suona e Lezioni) */
 
 .modes { justify-self: center; display: flex; gap: .3rem; padding: .3rem; background: var(--night-2); border: 1px solid var(--line); border-radius: 14px; }
 .mode {

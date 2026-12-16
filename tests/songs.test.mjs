@@ -7,9 +7,10 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { SONGS, lyricSpans } = require('../js/suona/songs.js');
 const core = require('../js/suona/core.js');   // per l'Inno alla gioia breve, che sta in core.js
+const M = require('../js/suona/metrics.js');
 
-const STYLES = ['classica', 'pop', 'elettronica'];
-const DURATIONS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
+const STYLES = ['classica', 'pop', 'elettronica', 'popolare italiana'];
+const DURATIONS = [0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4];
 const ALPHABET = 'abcdefghilmnopqrstuvz';   // le 21 lettere dell'italiano
 const byId = Object.fromEntries(SONGS.map((s) => [s.id, s]));
 const notesOf = (s) => s.phrases.flatMap((p) => p.notes);
@@ -25,7 +26,8 @@ const US_AWKWARD = /[àèéìòù']/;                                           
 // Versione completa -> estratto dello stesso brano
 const PAIRS = { 'fra-martino-canone': 'fra-martino', 'brilla-completa': 'brilla', 'per-elisa-completa': 'per-elisa', 'ode-completa': 'ode' };
 
-// Melodie note: inizio atteso (MIDI, Do4 = 60) e tonica del brano.
+// Melodie note: inizio atteso (MIDI, Do4 = 60) e classe della nota finale (`tonic`: la tonica, salvo dove il tema
+// resta sospeso come in Grieg, che chiude sulla quinta di Mi).
 const EXPECT = {
   passi: { first: [60, 62, 64, 62], tonic: 0 },
   'fra-martino': { first: [60, 62, 64, 60, 60, 62, 64, 60], tonic: 0 },
@@ -39,6 +41,22 @@ const EXPECT = {
   'ode-completa': { first: [64, 64, 65, 67, 67, 65, 64, 62, 60, 60, 62, 64, 64, 62, 62], tonic: 0 },
   minuetto: { first: [67, 60, 62, 64, 65, 67, 60, 60], tonic: 0 },
   'conto-alla-rovescia': { first: [57, 60, 64, 69], tonic: 9 },
+  'santa-lucia': { first: [65, 65, 70, 70, 69, 69], tonic: 10 },
+  funiculi: { first: [74, 72, 74, 72, 75, 74, 72, 75, 74], tonic: 3 },
+  // il tema di Grieg finisce sulla risposta in Mi (dominante) e riparte: ultima nota Si
+  're-della-montagna': { first: [57, 59, 60, 62, 64, 60, 64, 63, 59, 63, 62, 58, 62], tonic: 11 },
+  'can-can': { first: [67, 69, 72, 71, 69, 74, 74, 74, 76, 71, 72], tonic: 7 },
+  'guglielmo-tell': { first: [67, 67, 67, 67, 67, 67, 67, 72, 74, 76], tonic: 0 },
+  'viale-di-neon': { first: [69, 72, 76, 74], tonic: 9 },
+  'quattro-quarti': { first: [69, 72, 69, 76], tonic: 9 },
+  'otto-bit': { first: [72, 76, 79, 72], tonic: 0 },
+};
+// Brani aggiunti con il repertorio: livello e tempo di partenza vengono dalle misure (js/suona/metrics.js)
+const ADDED = ['santa-lucia', 'funiculi', 're-della-montagna', 'can-can', 'guglielmo-tell', 'viale-di-neon', 'quattro-quarti', 'otto-bit'];
+// Estratti in battere le cui frasi corrono una nell'altra come nell'originale (niente respiro di un quarto)
+const RUN_ON = {
+  funiculi: 'la seconda frase sfocia nel «jà» della terza, come nello spartito Ricordi',
+  'can-can': 'galop senza respiri: le crome corrono da una frase all altra',
 };
 
 test('catalogo: id unici, niente Inno alla gioia breve, estratti e versioni complete', () => {
@@ -111,6 +129,8 @@ test('note: MIDI interi in 53..81, durate scritte', () => {
     for (const n of notesOf(s)) {
       assert.ok(Number.isInteger(n.midi) && n.midi >= 53 && n.midi <= 81, `${s.id}: ${n.midi}`);
       assert.ok(DURATIONS.includes(n.beats), `${s.id}: durata ${n.beats}`);
+      // respiro facoltativo: la parte finale della nota è silenzio, a passi di sedicesimo, e qualcosa suona sempre
+      if (n.rest !== undefined) assert.ok(n.rest > 0 && n.rest < n.beats && near(n.rest * 4, Math.round(n.rest * 4)), `${s.id}: rest ${n.rest} su ${n.beats}`);
     }
   }
 });
@@ -127,7 +147,7 @@ test('ritmo: ogni frase chiude a fine battuta, il brano riempie le battute col l
       assert.ok(near(bars, Math.round(bars)) && bars >= 1, `${s.id} frase ${i + 1}: ${fromBar} quarti non sono battute intere`);
     });
     // negli estratti in battere ogni frase respira su almeno un quarto; col levare (Per Elisa) la frase sfocia nella successiva
-    if (s.pickup === 0 && s.variant === 'estratto') for (const p of s.phrases) assert.ok(p.notes.at(-1).beats >= 1, `${s.id}: «${p.text}» senza respiro`);
+    if (s.pickup === 0 && s.variant === 'estratto' && !RUN_ON[s.id]) for (const p of s.phrases) assert.ok(p.notes.at(-1).beats >= 1, `${s.id}: «${p.text}» senza respiro`);
     assert.ok(notesOf(s).at(-1).beats >= 1, `${s.id}: finale troppo corto`);
   }
 });
@@ -229,7 +249,7 @@ test('inizio e fine: melodie riconoscibili, chiusura sulla tonica', () => {
 });
 
 // Testi veri (modalità «testo della canzone»): solo dove c'è un testo di pubblico dominio con fonte.
-const LYRIC_SONGS = { 'fra-martino': 'it', 'fra-martino-canone': 'it', brilla: 'en' };
+const LYRIC_SONGS = { 'fra-martino': 'it', 'fra-martino-canone': 'it', brilla: 'en', 'santa-lucia': 'it', funiculi: 'nap' };
 
 test('testi veri: brani attesi, lingua, fonte citata', () => {
   const withLyrics = SONGS.filter((s) => s.lyrics).map((s) => s.id).sort();
@@ -237,7 +257,7 @@ test('testi veri: brani attesi, lingua, fonte citata', () => {
   for (const s of SONGS.filter((x) => x.lyrics)) {
     const L = s.lyrics;
     assert.equal(L.lang, LYRIC_SONGS[s.id], s.id);
-    assert.ok(['it', 'en', 'de'].includes(L.lang), s.id);
+    assert.ok(['it', 'en', 'de', 'nap'].includes(L.lang), s.id);
     assert.ok(typeof L.source === 'string' && L.source.length > 30 && /https:\/\//.test(L.source), `${s.id}: fonte`);
     assert.ok(typeof L.note === 'string' && /pubblico dominio/.test(L.note), `${s.id}: nota sui diritti`);
     assert.ok(L.title === undefined || (typeof L.title === 'string' && L.title.length > 0), s.id);
@@ -267,7 +287,8 @@ test('testi veri: una sillaba per nota, sillabe unite = testo, caratteri scrivib
       assert.equal(p.syllables.length, s.phrases[i].notes.length, where);
       for (const syl of p.syllables) {
         assert.match(syl, /^\p{L}/u, `${where}: sillaba «${syl}» senza lettera iniziale`);
-        assert.ok(!/\s/.test(syl), `${where}: spazio dentro «${syl}»`);
+        // al più uno Spazio interno: due parole cantate su una nota (sinalefe, «da è»)
+        assert.match(syl, /^\S+( \p{L}\S*)?$/u, `${where}: spazi dentro «${syl}»`);
       }
       assert.ok(!/^ | $|  /.test(p.text), where);
       const spans = lyricSpans(p);
@@ -309,4 +330,42 @@ test('percorso didattico: lettere che si aggiungono, livelli crescenti, alfabeto
   // Livello 7: tutte e dieci le cifre nel catalogo
   const digits = new Set(SONGS.filter((s) => s.level === 7).flatMap((s) => textOf(s).match(/[0-9]/g)));
   assert.equal(digits.size, 10, 'cifre 0-9');
+});
+
+test('brani aggiunti: livello e tempo di partenza dalle misure, stili, autori di pubblico dominio', () => {
+  for (const id of ADDED) {
+    const s = byId[id];
+    assert.ok(s, id);
+    const m = M.metrics(s);
+    assert.equal(s.level, m.suggestedLevel, `${id}: livello ${s.level}, misura ${m.suggestedLevel} (difficoltà ${m.difficulty})`);
+    assert.equal(s.recommendedPct, m.recommendedPct, `${id}: tempo consigliato`);
+    assert.ok(s.recommendedPct >= 25 && s.recommendedPct <= 100 && s.recommendedPct % 5 === 0, id);
+  }
+  // i brani esistenti non cambiano: la misura dei tasti resta entro un livello da quello scritto
+  for (const s of SONGS.filter((x) => !ADDED.includes(x.id))) {
+    assert.ok(Math.abs(M.metrics(s).suggestedLevel - s.level) <= 1, `${s.id}: livello ${s.level}, misura ${M.metrics(s).suggestedLevel}`);
+    assert.equal(s.recommendedPct, undefined, `${s.id}: brano esistente non toccato`);
+  }
+  assert.equal(SONGS.filter((s) => s.style === 'popolare italiana').length, 2);
+  assert.deepEqual(['viale-di-neon', 'quattro-quarti', 'otto-bit'].map((id) => byId[id].composer), Array(3).fill('Dieci Dita (originale)'));
+  // fonti: autori con le date (morti da oltre 70 anni) e link alla stampa storica
+  assert.match(byId['santa-lucia'].lyrics.source, /Cossovich \(1822-1911\).*Cottrau \(1827-1879\)/s);
+  assert.match(byId.funiculi.lyrics.source, /Turco \(1846-1903\).*Denza \(1846-1922\).*Ricordi/s);
+  for (const id of ['santa-lucia', 'funiculi']) {
+    const years = [...byId[id].lyrics.source.matchAll(/\(\d{4}-(\d{4})\)/g)].map((x) => Number(x[1]));
+    assert.ok(years.length >= 2 && years.every((y) => y < 2026 - 70), `${id}: ${years}`);
+  }
+  // ritornello di Funiculì: «funiculì, funiculà» ribattuto sul Sol, il Mi bemolle acuto con il «là»
+  const fun = byId.funiculi.phrases[2].notes;
+  assert.deepEqual(fun.slice(1, 16).map((n) => n.midi), Array(15).fill(67));
+  assert.deepEqual([fun.at(-1).midi, fun.at(-1).beats], [75, 3]);
+  // Santa Lucia: «Sul mare luccica» Fa Fa Si♭ | Si♭ La La, sinalefe «da è» su una nota sola
+  assert.deepEqual(byId['santa-lucia'].lyrics.phrases[1].syllables.slice(2, 3), ['da è']);
+  // Grieg: la scala che sale e il Re♯/Re/Si♭ cromatici della seconda battuta
+  assert.deepEqual(byId['re-della-montagna'].phrases[0].notes.slice(7).map((n) => n.midi), [63, 59, 63, 62, 58, 62]);
+  // Can-can: tre Re ribattuti; Tell: il «ta-ta-tam» (croma croma, poi semiminime)
+  assert.deepEqual(byId['can-can'].phrases[0].notes.slice(5, 8).map((n) => n.midi), [74, 74, 74]);
+  assert.deepEqual(byId['guglielmo-tell'].phrases[0].notes.slice(0, 5).map((n) => n.beats), [0.5, 0.5, 1, 0.5, 0.5]);
+  // respiri (rest) nei brani dei primi livelli: Santa Lucia e Viale di neon respirano a fine di ogni frase
+  for (const id of ['santa-lucia', 'viale-di-neon']) for (const p of byId[id].phrases) assert.ok(p.notes.at(-1).rest >= 1, `${id}: «${p.text}»`);
 });
