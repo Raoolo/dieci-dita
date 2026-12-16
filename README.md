@@ -7,8 +7,8 @@ nota successiva di un brano vero: se sbagli la musica aspetta, se ti fermi aspet
 
 ## Come si gioca
 
-Apri **Suona** (`suona.html`). Alla prima visita un'animazione di mezzo minuto, «Guarda come si fa», mostra l'idea:
-chi guarda la tastiera va piano e sbaglia, chi alza lo sguardo sullo schermo scrive a dieci dita. Poi una guida di tre
+Apri **Suona** (`suona.html`). Alla prima visita un'animazione di quindici secondi, «Guarda come si fa», mostra l'idea con
+la tastiera e le mani del gioco: con un dito solo si cerca ogni tasto e si sbaglia, con dieci dita si suona a tempo. Poi una guida di tre
 schede spiega dove appoggiare le dita. Scegli un brano e scrivi il testo che scorre sul leggio: ogni carattere,
 Spazio compreso, è una nota. Ogni lettera ha il colore del dito che la deve premere. Nello stesso riquadro, sotto lo
 spartito, due mani in 3D suonano la tastiera con te: guardi lo schermo, non le tue mani.
