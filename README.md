@@ -7,33 +7,49 @@ nota successiva di un brano vero: se sbagli la musica aspetta, se ti fermi aspet
 
 ## Come si gioca
 
-Apri **Suona** (`suona.html`). Al primo accesso una guida di tre schede spiega dove appoggiare le dita. Poi scegli
-un brano e scrivi il testo che scorre sul leggio: ogni carattere, Spazio compreso, è una nota. Ogni lettera ha il
-colore del dito che la deve premere. Sotto il leggio due mani in 3D suonano la tastiera con te: guardi lo schermo,
-non le tue mani.
+Apri **Suona** (`suona.html`). Alla prima visita un'animazione di mezzo minuto, «Guarda come si fa», mostra l'idea:
+chi guarda la tastiera va piano e sbaglia, chi alza lo sguardo sullo schermo scrive a dieci dita. Poi una guida di tre
+schede spiega dove appoggiare le dita. Scegli un brano e scrivi il testo che scorre sul leggio: ogni carattere,
+Spazio compreso, è una nota. Ogni lettera ha il colore del dito che la deve premere. Nello stesso riquadro, sotto lo
+spartito, due mani in 3D suonano la tastiera con te: guardi lo schermo, non le tue mani.
 
 - **Brani**: ventuno, in un catalogo con filtri per genere (classica, pop, elettronica, popolare italiana) e tre gruppi
   («Per cominciare», «Melodie note», «Sfide»). Ogni scheda dice quali tasti servono (livello 1-7) e quanto è veloce il
   brano in parole al minuto. Ci sono estratti e versioni complete (Inno alla gioia, Per Elisa, Fra Martino a canone,
   Brilla brilla, il Minuetto in Sol di Petzold), canzoni napoletane, Grieg, Offenbach, Rossini e brani originali
   pop ed elettronici. Ogni genere ha il suo palco grafico.
-- **Tempo**: ogni brano parte da un tempo consigliato, calcolato dalla densità delle note; il 100% del brano è il
-  traguardo. Si sale o si scende a passi del 5%.
+- **Tempo**: con «Segue te» (predefinito) all'inizio conta solo prendere le lettere giuste. Il brano parte da un
+  tempo consigliato, calcolato dalla densità delle note, e poi segue la tua velocità: se trovi la lettera prima del
+  tempo scritto accelera, se ti fermi ti aspetta, gli errori non fanno mai accelerare. Con «Tempo fisso» scegli tu
+  una percentuale del brano. L'ascolto suona il brano al suo tempo vero, oppure al tuo.
 - **Mani 3D**: in modalità «Specchio» premono insieme a te e prima di ogni nota il dito giusto si prepara sul tasto;
   in «Avanti di una nota» ti mostrano il gesto prima che tocchi a te. Inquadratura, stile (Sagoma, piene, lettere
   sopra le mani), opacità, tono della pelle, smalto, peli e corporatura si scelgono nel pannello «Mani». Senza WebGL,
   con il movimento ridotto o su un computer lento il gioco torna da solo alla tastiera piatta.
 - **Tastiera**: italiana o US International, si sceglie in alto. Su US gli accenti si scrivono con il tasto morto.
 - **Scorrimento a tempo** (interruttore): lo spartito scorre verso una linea al centro e un cerchio si stringe sulla
-  nota fino al momento di premere. Le lettere sono distanziate secondo la durata della nota. Se sei in ritardo, lo
-  scorrimento ti aspetta. Puoi trascinare la striscia per tornare a un passaggio.
-- **Modalità pianista** (interruttore, spenta di default): sulle note lunghe il suono dura finché tieni premuto.
-  Quando scrivi davvero, premi e rilascia: tenere premuto un tasto non produce mai note in più.
+  nota fino al momento di premere; un segno tratteggiato porta dalla nota al tasto. Le lettere stanno a passo
+  regolare, con la durata in una barretta sotto ciascuna; Spazio e respiri hanno un segno proprio. Se sei in ritardo,
+  lo scorrimento ti aspetta. Puoi trascinare la striscia per tornare a un passaggio.
+- **Modalità pianista** (interruttore, spenta di default): più fedele allo spartito, con le lettere distanziate
+  secondo la durata. Sulle note lunghe il suono dura finché tieni premuto. È un traguardo a parte («completato da
+  pianista»), che non tocca precisione e tempo. Quando scrivi davvero, premi e rilascia: tenere premuto un tasto non
+  produce mai note in più.
+- **Consigli del maestro** (interruttore): una nota a margine alla volta, scelta dagli errori del giro: tornare su F e
+  J, il Maiusc con l'altra mano, il dito che si allunga e torna, prima la precisione e poi la velocità, la postura.
 - **Testo della canzone** (interruttore): per i brani con un testo di pubblico dominio scrivi le parole vere; la prima
   lettera di ogni sillaba suona la sua nota.
 - **Fine del giro**: un verdetto in una frase e un pulsante con il passo successivo, poi precisione, tempo raggiunto,
   lettera più difficile. Prima la precisione, poi la velocità: sotto il 95% il gioco propone un ripasso sulla stessa
-  melodia con parole piene della lettera sbagliata, sopra propone di salire di tempo. I progressi restano nel tuo browser.
+  melodia con parole piene della lettera sbagliata, sopra propone di salire di tempo. Ogni tanto una curiosità con la
+  sua fonte, e un confronto onesto con la velocità media in uno studio su 168.000 persone. I progressi restano nel
+  tuo browser.
+
+Apri **Scorciatoie** (`scorciatoie.html`) per le scorciatoie da tastiera, suonate come accordi: Ctrl, Maiusc e Alt sono
+il basso tenuto, l'ultimo tasto fa suonare l'accordo. 43 combinazioni in 6 livelli, per PC e Mac, dalle più utili
+(copia, incolla, annulla, selezione) a quelle da conoscere per non premerle per sbaglio. Quelle sicure si provano dal
+vivo in un campo di testo; quelle che aprono o chiudono schede, finestre e programmi (Ctrl+W, Alt+F4, cmd+Q…) si
+suonano solo sulla tastiera disegnata, perché una pagina web non può fermarle.
 
 Nel codice ci sono anche due prove precedenti, non pubblicate online: `index.html` (lezioni a tappe) e `lab.html`
 (laboratorio). `mani3d.html` è la pagina di prova delle mani 3D.
@@ -62,6 +78,10 @@ node --test tests/*.test.mjs        # logica: spartiti, brani, sessioni, giro mi
 node tests/e2e-suona.mjs            # Suona in un browser vero (serve Playwright con Chromium)
 node tests/e2e-suona3d.mjs          # Suona con le mani 3D
 node tests/e2e-mani3d.mjs           # pagina di prova delle mani 3D
+node tests/e2e-intro.mjs            # animazione «Guarda come si fa»
+node tests/e2e-aspetto.mjs          # aspetto delle mani 3D (peli, dita colorate)
+node tests/scorciatoie-e2e.mjs      # scorciatoie da tastiera
+node tests/export-intro.mjs /tmp/x  # esporta l'animazione in video (fuori dal repository)
 node tests/e2e-lab.mjs              # laboratorio
 node tests/e2e-prova.mjs            # versione di prova
 uv run --script tests/audio/test_analizza_suona.py   # analisi audio in Python

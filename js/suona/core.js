@@ -367,12 +367,45 @@
    * del brano (`shortest`) resti leggibile (minimo `MIN` passi), le note lunghe si fermano a `MAX` passi; tra due
    * frasi c'è un respiro in più. `bars` = lunghezza della barretta sotto ogni lettera (durata, stile piano roll).
    */
-  const STRIP = { MIN: 0.62, MAX: 3.2, PHRASE: 0.45, PAD: 0.16 };
-  function stripLayout(tl, step, shortest = Math.min(...tl.map((n) => n.beats)), minW = null) {
+  const STRIP = { MIN: 0.62, MAX: 3.2, PHRASE: 0.45, PAD: 0.16, EVEN: 1.05, REST: 0.8 };
+  /** Durata più frequente del brano (battiti): nel passo regolare è la barretta a metà. */
+  function commonBeats(tl) {
+    const c = new Map();
+    for (const n of tl) c.set(n.beats, (c.get(n.beats) || 0) + 1);
+    let best = 1, k = 0;
+    for (const [b, m] of c) if (m > k || (m === k && b < best)) { best = b; k = m; }
+    return best;
+  }
+  /**
+   * Passo regolare (uniform, il gioco normale): ogni lettera occupa lo stesso spazio (EVEN passi), così il testo si
+   * legge bene; la durata si vede solo nella barretta sotto la lettera (metà per la durata più frequente del brano,
+   * piena dal doppio in su, mai sotto un quinto) e nel cerchio che si stringe. Lo scorrimento resta a tempo perché la
+   * posizione dentro ogni nota va in proporzione ai battiti: cambia la velocità, non la distanza.
+   */
+  function stripLayout(tl, step, shortest = Math.min(...tl.map((n) => n.beats)), minW = null, { uniform = false } = {}) {
+    if (uniform) {
+      const ref = commonBeats(tl);
+      let x = 0;
+      const xs = [], gaps = [], bars = [], rests = [];
+      tl.forEach((n, j) => {
+        if (j > 0 && n.i === 0) x += step * STRIP.PHRASE;
+        const lo = step * STRIP.EVEN;
+        const base = minW && minW[j] > lo ? minW[j] : lo;
+        // respiro: uno spazio in più dopo la lettera, con la sua zona (la lettera non si stringe)
+        const g = n.rest ? base + step * STRIP.REST : base;
+        const full = base - step * STRIP.PAD;
+        const k = Math.max(0.2, Math.min(1, (n.beats - (n.rest || 0)) / (2 * ref)));
+        const bar = Math.max(3, full * k);
+        if (n.rest) rests[j] = { x: base - step * 0.1, w: step * (STRIP.REST - 0.06) };
+        xs.push(x); gaps.push(g); bars.push(bar);
+        x += g;
+      });
+      return { xs, gaps, bars, rests, end: x, unit: step, uniform: true };
+    }
     const unit = Math.max(step, (STRIP.MIN * step) / (shortest > 0 && Number.isFinite(shortest) ? shortest : 1));
     const lo = STRIP.MIN * step, hi = STRIP.MAX * step;
     let x = 0;
-    const xs = [], gaps = [], bars = [];
+    const xs = [], gaps = [], bars = [], rests = [];
     tl.forEach((n, j) => {
       if (j > 0 && n.i === 0) x += step * STRIP.PHRASE;
       // minW[j]: spazio minimo per scrivere la sillaba (testo della canzone); vince anche sul tetto delle note lunghe
@@ -380,10 +413,12 @@
       const g = Math.max(w, Math.min(Math.max(hi, w), n.beats * unit));
       // respiro: la barretta copre solo la parte che suona, il resto della distanza è silenzio
       const full = g - step * STRIP.PAD;
-      xs.push(x); gaps.push(g); bars.push(Math.max(3, n.rest ? (full * (n.beats - n.rest)) / n.beats : full));
+      const bar = Math.max(3, n.rest ? (full * (n.beats - n.rest)) / n.beats : full);
+      if (n.rest) rests[j] = { x: bar + step * 0.06, w: Math.max(step * 0.3, full - bar - step * 0.06) };
+      xs.push(x); gaps.push(g); bars.push(bar);
       x += g;
     });
-    return { xs, gaps, bars, end: x, unit };
+    return { xs, gaps, bars, rests, end: x, unit };
   }
   /** Nota più corta di un brano, in battiti: decide la scala della striscia (uguale per il brano intero e le frasi). */
   const shortestBeats = (piece) => Math.min(...piece.phrases.flatMap((p) => p.notes.map((n) => n.beats)));
@@ -398,6 +433,93 @@
     const run = Math.max(0, now - at) * bpm / 60000;
     const beat = Math.min(toBeat, fromBeat + run);
     return { beat, approach: Math.max(0, (toBeat - beat) / span), due: beat >= toBeat - 1e-9 };
+  }
+
+  // ---------- Tempo che segue chi suona («Segue te») ----------
+  /**
+   * Modalità predefinita del tempo: si parte dal tempo consigliato e lo scorrimento insegue la velocità vera di chi
+   * suona. Ogni intervallo tra due note giuste dà un tempo equivalente (durata scritta della prima nota / tempo vero);
+   * l'obiettivo è la mediana degli ultimi WINDOW intervalli validi e il tempo ci si avvicina di GAIN alla volta, mai
+   * più di UP (in su) o DOWN (in giù) punti percentuali del brano per nota: niente scatti, e si rallenta più piano di
+   * quanto si acceleri. Non contano gli intervalli dopo una stonatura, una pausa, un ascolto, un'attesa lunga o un salto
+   * (gap), né quelli che attraversano un respiro. Dopo una stonatura il tempo non sale per CALM note giuste: gli errori
+   * non accelerano mai. Limiti: il minimo del brano (0,8 note al secondo) e il 200% del brano (al massimo 200 battiti).
+   * Il tempo può scendere sotto il tempo di partenza solo fino al minimo del brano.
+   * Attese dello scorrimento (wait: il tasto è arrivato oltre la durata scritta + 1 battito): non entrano nella mediana,
+   * ma pesano. Se nella finestra c'è un'attesa il tempo non sale (lo scorrimento ha dovuto aspettarti); se ce ne sono
+   * almeno WAITS l'obiettivo diventa il ritmo vero della finestra (battiti / tempo, attese comprese), così chi suona a
+   * raffiche e poi si ferma va verso la sua velocità sostenuta e non verso quella delle raffiche.
+   * Regolarità (steady): quota di intervalli entro ±25% della mediana della finestra; le attese contano come irregolari.
+   */
+  const FOLLOW = { WINDOW: 6, MIN_SAMPLES: 3, GAIN: 0.4, UP: 3, DOWN: 2, CALM: 3, MAX_PCT: 200, WAITS: 2, STEADY_TOL: 0.25 };
+  class TempoFollow {
+    constructor(song, startPct) {
+      this.song = song;
+      this.min = minBpm(song);
+      this.max = Math.min(BPM_MAX, (song.bpm * FOLLOW.MAX_PCT) / 100);
+      this.value = Math.max(this.min, Math.min(this.max, bpmForPct(song, startPct)));
+      this.start = this.value;
+      this.peak = this.value;
+      this.samples = [];             // ultimi intervalli { bpm equivalente, ms, beats, wait }
+      this.used = 0;                 // intervalli validi (non attese) in tutto il giro
+      this.waits = 0;                // attese dello scorrimento in tutto il giro
+      this.steadyOk = 0;             // intervalli regolari (entro ±25% della mediana della finestra)
+      this.steadyN = 0;              // intervalli giudicati per la regolarità (attese comprese)
+      this.calm = 0;                 // note giuste ancora da fare prima di poter accelerare dopo una stonatura
+      this.trace = [];               // tempo dopo ogni nota giusta, in percentuale del brano
+    }
+    get bpm() { return Math.round(this.value); }
+    get pct() { return Math.round((this.value / this.song.bpm) * 1000) / 10; }
+    /** Abbastanza intervalli validi per dire a che tempo si è arrivati. */
+    get measured() { return this.used >= FOLLOW.MIN_SAMPLES; }
+    /** Stonatura: niente accelerazione per le prossime CALM note giuste. */
+    error() { this.calm = FOLLOW.CALM; }
+    /**
+     * Nota giusta. iv = { ms, beats, rest } dall'attacco precedente, oppure null se l'intervallo non vale (primo tasto,
+     * dopo stonatura, pausa, ascolto, attesa lunga, salto). Restituisce il tempo nuovo in battiti al minuto (intero).
+     */
+    note(iv) {
+      const calm = this.calm > 0;
+      if (this.calm > 0) this.calm--;
+      // il tempo si muove solo quando arriva un intervallo valido: le attese, le pause, gli ascolti, i salti e i
+      // respiri non devono far ripetere il passo verso una mediana vecchia (prima saliva anche senza suonare)
+      let fresh = false;
+      if (iv && iv.ms > 0 && iv.beats > 0 && !(iv.rest > 0)) {
+        const wait = !!iv.wait;
+        this.samples.push({ bpm: (iv.beats * 60000) / iv.ms, ms: iv.ms, beats: iv.beats, wait });
+        if (this.samples.length > FOLLOW.WINDOW) this.samples.shift();
+        if (wait) this.waits++; else this.used++;
+        fresh = true;
+        const ref = this.samples.filter((x) => !x.wait).map((x) => x.bpm).sort((a, b) => a - b);
+        if (this.samples.length >= FOLLOW.MIN_SAMPLES && ref.length) {
+          const m = ref.length >> 1, med = ref.length % 2 ? ref[m] : (ref[m - 1] + ref[m]) / 2;
+          this.steadyN++;
+          if (!wait && Math.abs(med / this.samples.at(-1).bpm - 1) <= FOLLOW.STEADY_TOL + 1e-9) this.steadyOk++;
+        } else if (wait) this.steadyN++;
+      }
+      const plain = this.samples.filter((x) => !x.wait).map((x) => x.bpm).sort((a, b) => a - b);
+      if (fresh && plain.length >= FOLLOW.MIN_SAMPLES) {
+        const m = plain.length >> 1;
+        let target = plain.length % 2 ? plain[m] : (plain[m - 1] + plain[m]) / 2;
+        const waits = this.samples.filter((x) => x.wait).length;
+        if (waits >= FOLLOW.WAITS) {
+          const beats = this.samples.reduce((a, x) => a + x.beats, 0), ms = this.samples.reduce((a, x) => a + x.ms, 0);
+          target = Math.min(target, (beats * 60000) / ms);
+        }
+        const up = calm || waits ? 0 : (FOLLOW.UP * this.song.bpm) / 100, down = (FOLLOW.DOWN * this.song.bpm) / 100;
+        const step = Math.max(-down, Math.min(up, (target - this.value) * FOLLOW.GAIN));
+        this.value = Math.max(this.min, Math.min(this.max, this.value + step));
+        this.peak = Math.max(this.peak, this.value);
+      }
+      this.trace.push(this.pct);
+      return this.bpm;
+    }
+    summary() {
+      const pct = (b) => Math.round((b / this.song.bpm) * 100);
+      return { startPct: pct(this.start), reachedPct: pct(this.value), reachedBpm: this.bpm, peakPct: pct(this.peak),
+        measured: this.measured, intervals: this.used, waits: this.waits,
+        steady: this.steadyN ? Math.round((100 * this.steadyOk) / this.steadyN) : null, trace: [...this.trace] };
+    }
   }
 
   /**
@@ -496,7 +618,7 @@
 
   // ---------- Sessione ----------
   class SuonaRun {
-    constructor({ song = ODE_SONG, texts = null, now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()), target = null, only = null, lyrics = false } = {}) {
+    constructor({ song = ODE_SONG, texts = null, now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()), target = null, only = null, lyrics = false, follow = null } = {}) {
       this.lyrics = !!lyrics && !texts && !target;      // il ripasso mirato torna sempre alle parole generate
       texts = this.lyrics ? lyricTexts(song) : texts || song.phrases.map((p) => p.text);
       this.song = song;
@@ -525,8 +647,13 @@
       this.waits = 0;                // attese lunghe dello scorrimento escluse dal ritmo
       this._waitPending = false;
       this._gap = true;              // il prossimo intervallo non conta (inizio, pausa, ascolto, errore)
+      this._hard = true;             // gap per inizio, pausa, ascolto, errore o salto (non solo un'attesa dello scorrimento)
       this.jumps = { back: 0, skipped: 0 };   // striscia trascinata: salti indietro e note saltate in avanti
       this._attacked = new Set();    // note diverse suonate davvero (con i salti indietro una nota si ripete)
+      this.confusions = {};          // stonature: carattere atteso -> { carattere scritto: volte } (per il maestro)
+      this.errorAt = [];             // posizione nel giro (nota) di ogni stonatura
+      // «Segue te»: follow = percentuale di partenza; il tempo insegue chi suona. null = tempo fisso.
+      this.follow = follow !== null && follow !== undefined ? new TempoFollow(song, follow) : null;
     }
     get phrase() { return this.piece.phrases[this.phraseIndex]; }
     get expected() { if (this.done) return null; const n = this.phrase.notes[this.pos]; return n.chars ? n.chars[this.sub] : n.ch; }
@@ -543,10 +670,10 @@
     _sync(fn) { if (this._running()) this._acc += this.now() - this._since; fn(); if (this._running()) this._since = this.now(); }
     activeMs() { return this._acc + (this._running() ? this.now() - this._since : 0); }
     begin() { this._sync(() => { this.begun = true; }); }
-    pause() { this._sync(() => { this.paused = true; }); this._gap = true; }
+    pause() { this._sync(() => { this.paused = true; }); this._gap = this._hard = true; }
     resume() { this._sync(() => { this.paused = false; }); }
     /** Ascolto in corso (true) o finito (false): il tempo dell'ascolto non conta nel tempo suonato. */
-    hold(on) { this._sync(() => { this.held = !!on; }); if (on) this._gap = true; }
+    hold(on) { this._sync(() => { this.held = !!on; }); if (on) this._gap = this._hard = true; }
 
     /**
      * Lo scorrimento ha aspettato più di un battito oltre la durata scritta: il prossimo intervallo non entra nel
@@ -572,7 +699,7 @@
       this.phraseIndex = k;
       this.pos = left;
       this.sub = 0;
-      this._gap = true;
+      this._gap = this._hard = true;
       this._waitPending = false;
       return true;
     }
@@ -585,9 +712,13 @@
       if (ch !== exp && ch.toLowerCase() === exp && ch !== ch.toLowerCase()) return { result: 'caps', expected: exp };
       this.keystrokes++;
       if (ch !== exp) {
-        this._gap = true;
+        this._gap = this._hard = true;
         this.errors++;
         this.keyErrors[exp] = (this.keyErrors[exp] || 0) + 1;
+        const c = this.confusions[exp] || (this.confusions[exp] = {});
+        c[ch] = (c[ch] || 0) + 1;
+        this.errorAt.push(this.playedNotes);
+        if (this.follow) this.follow.error();
         return { result: 'error', expected: exp };
       }
       this.letterSeen[exp] = (this.letterSeen[exp] || 0) + 1;
@@ -600,10 +731,15 @@
       }
       const note = { ...cur, vel: expression(this.phrase.notes, this.pos, { ...this.piece, start: this.phrase.start }) };
       delete note.chars;
-      this.onsets.push({ t: this.now(), beats: note.beats, gap: this._gap });
+      const t = this.now(), prev = this.onsets[this.onsets.length - 1];
+      // un'attesa dello scorrimento (e nient'altro) arriva a «Segue te» come intervallo marcato: non entra nella
+      // mediana ma pesa (frena la salita e, se frequente, porta il tempo verso il ritmo vero)
+      const waitOnly = this._gap && !this._hard && this._waitPending;
+      if (this.follow) this.follow.note(prev && (!this._gap || waitOnly) ? { ms: t - prev.t, beats: prev.beats, rest: prev.rest, wait: waitOnly } : null);
+      this.onsets.push({ t, beats: note.beats, gap: this._gap, rest: restOf(cur) });
       this._attacked.add(this.playedNotes);
       if (this._waitPending) { this.waits++; this._waitPending = false; }
-      this._gap = false;
+      this._gap = this._hard = false;
       if (cur.chars && cur.chars.length > 1) { this.sub = 1; return { result: 'ok', char: exp, note, phraseDone: false, done: false }; }
       return this._advance(exp, note);
     }
@@ -629,6 +765,8 @@
         notes: this.totalNotes, target: this.target, texts: this.texts, only: this.only,
         worst: worstLetter(this.keyErrors), waits: this.waits, mode: this.lyrics ? 'testo' : null,
         jumps: { ...this.jumps }, attacked: this._attacked.size,
+        confusions: JSON.parse(JSON.stringify(this.confusions)), errorAt: [...this.errorAt],
+        tempoMode: this.follow ? 'segui' : 'fisso', follow: this.follow ? this.follow.summary() : null,
       };
     }
   }
@@ -706,6 +844,7 @@
     }
     const phrase = s.only !== null && s.only !== undefined;
     const next = phrase ? null : nextSong(song, layout);
+    if (s.follow) return followAdvice(s, { song, phrase, next });
     // ritmo ignoto o fuori scala: si va avanti per precisione, senza dire nulla sul tempo
     if (!rhythmMeasurable(r)) {
       const why = r ? 'Il ritmo è troppo veloce per misurarlo' : 'Il ritmo non si è potuto misurare (poche note di seguito)';
@@ -725,6 +864,28 @@
     }
     if (next) return { kind: 'next', song: next.id, text: `Pulito e al tempo del brano. Prova «${next.title}» (livello ${next.level} di ${maxLevel()}).` };
     return { kind: 'again', text: 'Pulito e al tempo del brano: hai finito il percorso. Rifallo quando vuoi, o prova un brano a scelta.' };
+  }
+
+  /**
+   * Proposta di «Segue te» quando la precisione c'è (≥95%): il tempo raggiunto e il prossimo obiettivo (la decina
+   * sopra, fino al 100%), poi il brano successivo. kind 'goal' = rifarlo puntando a quel tempo.
+   */
+  function followAdvice(s, { song, phrase, next }) {
+    const f = s.follow, R = f.reachedPct;
+    const ok = s.errors ? 'Precisione dal 95% in su.' : 'Note tutte giuste.';
+    if (!f.measured) {
+      const why = 'Il tempo non si è potuto misurare (poche note di seguito): suona senza fermarti e il tempo ti seguirà.';
+      if (phrase) return { kind: 'whole', text: `${ok} ${why} Poi prova il brano intero.` };
+      if (next) return { kind: 'next', song: next.id, text: `${ok} ${why} Oppure prova «${next.title}» (livello ${next.level} di ${maxLevel()}).` };
+      return { kind: 'again', text: `${ok} ${why}` };
+    }
+    if (phrase) return { kind: 'whole', text: `${ok} Sei arrivato al ${R}% del brano. Ora prova il brano intero di «${song.title}».` };
+    if (R < 100) {
+      const goal = Math.min(100, Math.floor(R / 10) * 10 + 10);
+      return { kind: 'goal', goal, text: `${ok} Sei arrivato al ${R}% del brano: prossimo obiettivo il ${goal}%.` };
+    }
+    if (next) return { kind: 'next', song: next.id, text: `${ok} Sei arrivato al ${R}% del brano, il suo tempo vero. Prova «${next.title}» (livello ${next.level} di ${maxLevel()}).` };
+    return { kind: 'again', text: `${ok} Sei arrivato al ${R}% del brano: hai finito il percorso. Rifallo quando vuoi, o prova un brano a scelta.` };
   }
 
   /** Arrotondamento dell'intonazione come nel riepilogo (una cifra decimale). */
@@ -754,7 +915,8 @@
     if (s.accuracy >= 95) {
       const r = s.rhythm;
       // stessi limiti del consiglio: dal 90% al 115% del tempo scelto
-      const steady = rhythmMeasurable(r) && r.steady >= 75 && (!bpm || (r.bpm >= bpm * 0.9 && r.bpm <= bpm * 1.15));
+      // con «Segue te» il tempo è il tuo: conta solo la regolarità
+      const steady = rhythmMeasurable(r) && r.steady >= 75 && (s.follow || !bpm || (r.bpm >= bpm * 0.9 && r.bpm <= bpm * 1.15));
       if (!s.errors) return steady ? `Pulito e a tempo: ${notes} note, nessuna stonatura.` : `Tutte le ${notes} note giuste, nessuna stonatura.`;
       return `${steady ? 'Pulito e a tempo' : 'Pulito'}: ${plural(s.errors, 'stonatura', 'stonature')} su ${notes} note.`;
     }
@@ -884,9 +1046,40 @@
     return out;
   }
 
+  // ---------- Modalità pianista: traguardo a parte ----------
+  /** Brano completato da pianista: almeno il 90% delle note lunghe tenute in un giro intero. */
+  const PIANIST_GOAL = 90;
+  const pianistPct = (kept, total) => (total > 0 ? Math.round((100 * kept) / total) : 0);
+  /**
+   * Conto del pianista a fine giro: il denominatore sono TUTTE le note lunghe del giro (non solo quelle suonate con la
+   * modalità accesa), così accenderla sull'ultima nota non basta. whole = false (modalità cambiata a giro iniziato):
+   * il giro non vale per il traguardo (null).
+   */
+  function pianistTally(piece, holds, { first = 0, last = piece.phrases.length - 1, whole = true } = {}) {
+    if (!whole) return null;
+    const total = timeline(piece, first, last).filter((n) => isLongNote(soundBeats(n))).length;
+    if (!total) return null;
+    return { kept: Math.min(total, holds.filter((h) => h.kept).length), total };
+  }
+  /** Voce pianista di un brano: miglior giro (percentuale, tenute, note lunghe), giri, data. null se non valida. */
+  function cleanPianist(e) {
+    const o = e && typeof e === 'object' && !Array.isArray(e) ? e : {};
+    const runs = Number.isInteger(o.runs) && o.runs > 0 ? o.runs : 0;
+    const total = Number.isInteger(o.total) && o.total > 0 && o.total <= 10000 ? o.total : 0;
+    const kept = Number.isInteger(o.kept) && o.kept >= 0 && o.kept <= total ? o.kept : null;
+    if (!runs || !total || kept === null) return null;
+    return { best: pianistPct(kept, total), kept, total, runs, last: validDay(o.last) ? o.last : null };
+  }
+  const TEMPO_MODES = ['segui', 'fisso'];
+  /** Ascolto: al tempo vero del brano (predefinito, per riconoscerlo) o al tempo di gioco attuale. */
+  const LISTEN_AT = ['brano', 'mio'];
+
   function cleanProgress(d) {
     // tempos: tempo scelto per ogni brano, in percentuale del suo tempo (senza voce = si parte dal consigliato)
-    const out = { v: 2, tempos: {}, lastSong: null, layout: null, guide: false, scroll: true, pianist: false, lyrics: false, hands: cleanHands(null), songs: {} };
+    // tempoMode: «segui» (predefinito, il tempo segue chi suona) o «fisso»; maestro: consigli a margine accesi;
+    // pianistSongs: traguardo della modalità pianista per brano, separato dai record del giro
+    const out = { v: 2, tempos: {}, lastSong: null, layout: null, guide: false, scroll: true, pianist: false, lyrics: false, hands: cleanHands(null), songs: {},
+      tempoMode: 'segui', maestro: true, listenAt: 'brano', pianistSongs: {} };
     if (!d || typeof d !== 'object' || Array.isArray(d) || (d.v !== 1 && d.v !== 2)) return out;
     out.lastSong = typeof d.lastSong === 'string' && d.lastSong ? d.lastSong : null;
     if (d.tempos && typeof d.tempos === 'object' && !Array.isArray(d.tempos)) {
@@ -911,6 +1104,12 @@
     out.pianist = d.pianist === true;
     out.lyrics = d.lyrics === true;
     out.hands = cleanHands(d.hands);
+    out.tempoMode = TEMPO_MODES.includes(d.tempoMode) ? d.tempoMode : 'segui';
+    out.maestro = d.maestro !== false;
+    out.listenAt = LISTEN_AT.includes(d.listenAt) ? d.listenAt : 'brano';
+    if (d.pianistSongs && typeof d.pianistSongs === 'object' && !Array.isArray(d.pianistSongs)) {
+      for (const [id, e] of Object.entries(d.pianistSongs)) { const c = cleanPianist(e); if (id && c) out.pianistSongs[id] = c; }
+    }
     if (d.songs && typeof d.songs === 'object' && !Array.isArray(d.songs)) {
       for (const [id, e] of Object.entries(d.songs)) { const c = cleanEntry(e); if (id && c.runs) out.songs[id] = c; }
     }
@@ -966,6 +1165,14 @@
     get scroll() { return this.data.scroll; }
     get pianist() { return this.data.pianist; }
     get lyrics() { return this.data.lyrics; }
+    /** Modalità del tempo: 'segui' (predefinita) o 'fisso'. */
+    get tempoMode() { return this.data.tempoMode; }
+    /** Consigli del maestro accesi. */
+    get maestro() { return this.data.maestro; }
+    /** Tempo dell'ascolto: 'brano' (100%, predefinito) o 'mio' (il tempo di gioco). */
+    get listenAt() { return this.data.listenAt; }
+    /** Traguardo pianista del brano (chiave come i record: `<id>` o `<id>~testo`) o null. done = traguardo raggiunto. */
+    pianistOf(key) { const e = cleanPianist(this.data.pianistSongs[key]); return e ? { ...e, done: e.best >= PIANIST_GOAL } : null; }
     /** Mani 3D: { on (3D o tastiera piatta), mode ('specchio' | 'avanti'), look (aspetto o null) }. */
     get hands() { return JSON.parse(JSON.stringify(this.data.hands)); }
     song(id) { return this.data.songs[id] ? { ...this.data.songs[id] } : null; }
@@ -990,6 +1197,32 @@
     setScroll(on) { this._change((d) => { d.scroll = !!on; }); }
     setPianist(on) { this._change((d) => { d.pianist = !!on; }); }
     setLyrics(on) { this._change((d) => { d.lyrics = !!on; }); }
+    setTempoMode(m) { if (TEMPO_MODES.includes(m)) this._change((d) => { d.tempoMode = m; }); }
+    setMaestro(on) { this._change((d) => { d.maestro = !!on; }); }
+    setListenAt(m) { if (LISTEN_AT.includes(m)) this._change((d) => { d.listenAt = m; }); }
+    /**
+     * Giro con la modalità pianista: tenute delle note lunghe, a parte dai record del giro (non tocca intonazione né
+     * tempo). Conta solo un giro intero, senza salti, con almeno una nota lunga. Restituisce
+     * { prev, entry, record (miglior percentuale nuova), reached (traguardo raggiunto adesso) } o null.
+     */
+    recordPianist(s, { kept, total }, day) {
+      if (!s || (s.only !== null && s.only !== undefined) || jumpedRun(s)) return null;
+      if (!(Number.isInteger(total) && total > 0 && Number.isInteger(kept) && kept >= 0 && kept <= total)) return null;
+      const out = this._change((d) => {
+        const key = recordKey(s);
+        const prev = cleanPianist(d.pianistSongs[key]);
+        const pct = pianistPct(kept, total);
+        const better = !prev || pct > prev.best;
+        const e = better ? { kept, total, runs: (prev ? prev.runs : 0) + 1 } : { kept: prev.kept, total: prev.total, runs: prev.runs + 1 };
+        e.last = validDay(day) ? day : null;
+        d.pianistSongs[key] = e;
+        const entry = cleanPianist(e);
+        return { prev: prev ? { ...prev, done: prev.best >= PIANIST_GOAL } : null, entry: { ...entry, done: entry.best >= PIANIST_GOAL },
+          pct, record: !!prev && better, reached: entry.best >= PIANIST_GOAL && !(prev && prev.best >= PIANIST_GOAL) };
+      });
+      if (out) out.saved = this.saved;
+      return out;
+    }
     /** Aggiorna le preferenze delle mani con le sole chiavi date (on, mode, look). */
     setHands(patch) { this._change((d) => { d.hands = cleanHands({ ...d.hands, ...patch }); }); }
     setLastSong(id) { this._change((d) => { d.lastSong = id; }); }
@@ -1016,10 +1249,14 @@
           records.accuracy = prev.bestAccuracy !== null;
           e.bestAccuracy = s.accuracy;
         }
+        // tempo da record: con «Segue te» quello raggiunto (misurato e regolare: attese comprese), a tempo fisso il
+        // ritmo misurato e regolare; sempre e solo con intonazione ≥95%
         const r = s.rhythm;
-        if (rhythmMeasurable(r) && r.steady >= 75 && s.accuracy >= 95 && (e.bestTempo === null || r.bpm > e.bestTempo)) {
+        const t = s.follow ? (s.follow.measured && s.follow.steady !== null && s.follow.steady >= 75 ? s.follow.reachedBpm : null)
+          : rhythmMeasurable(r) && r.steady >= 75 ? r.bpm : null;
+        if (t !== null && t <= RHYTHM_MAX && s.accuracy >= 95 && (e.bestTempo === null || t > e.bestTempo)) {
           records.tempo = prev.bestTempo !== null;
-          e.bestTempo = r.bpm;
+          e.bestTempo = t;
         }
         d.songs[key] = e;
         return { prev, entry: { ...e }, first: prev.runs === 0, records };
@@ -1028,11 +1265,13 @@
       return out;
     }
     /**
-     * Azzera progressi, tempi scelti e ultimo brano. Le preferenze (tastiera, guida vista, scorrimento, pianista, testo, mani) restano.
+     * Azzera progressi (traguardi pianista compresi), tempi scelti e ultimo brano. Le preferenze (tastiera, guida vista,
+     * scorrimento, pianista, testo, mani, modalità del tempo, maestro) restano.
      * true solo se i progressi sono davvero spariti dallo storage (o non c'era storage).
      */
     reset() {
-      const keep = { layout: this.data.layout, guide: this.data.guide, scroll: this.data.scroll, pianist: this.data.pianist, lyrics: this.data.lyrics, hands: this.data.hands };
+      const keep = { layout: this.data.layout, guide: this.data.guide, scroll: this.data.scroll, pianist: this.data.pianist, lyrics: this.data.lyrics, hands: this.data.hands,
+        tempoMode: this.data.tempoMode, maestro: this.data.maestro, listenAt: this.data.listenAt };
       const fresh = { ...cleanProgress(null), ...keep };
       if (this.storage) {
         try {
@@ -1075,6 +1314,7 @@
     LAYOUT_IDS, LAYOUT_NAMES, maxLevel, strokesFor, fingerFor, availability, availabilityText, reviewLetterOf, nextSong,
     MIN_NOTES_PER_SEC, minBpm, minPct, recommendedPct, wpmAt, restOf, soundBeats, scheduleFrom, missingFor95, verdict, jumpText,
     DEFAULT_SONG, defaultSong, GENRES, genreOf, GROUPS, groupOf, catalogGroup,
+    FOLLOW, TempoFollow, followAdvice, PIANIST_GOAL, pianistPct, pianistTally, TEMPO_MODES, LISTEN_AT,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DDSuona = Object.assign(root.DDSuona || {}, api);

@@ -417,7 +417,7 @@ async function start() {
   function applyLook(v) {
     const skin = SKINS[v.skin] || SKINS.t3;
     const st = styleOf(v);
-    const look = { skin, opacity: v.opacity, nail: v.nail, rimBoost: st.rimBoost, activeOpacity: ACTIVE_OPACITY,
+    const look = { skin, opacity: v.opacity, nail: v.nail, rimBoost: st.rimBoost, fingerTint: st.fingerTint, activeOpacity: ACTIVE_OPACITY,
       build: v.build || 0, hair: v.hair };
     hands.left.setLook({ ...look, fingerColors: FC.l });
     hands.right.setLook({ ...look, fingerColors: FC.r });

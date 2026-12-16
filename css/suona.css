@@ -48,7 +48,7 @@
   --f-lp: #b78ad8; --f-lr: #6eb2d8; --f-lm: #6fc293; --f-li: #e2b45c;
   --f-ri: #e59a6b; --f-rm: #6fc293; --f-rr: #6eb2d8; --f-rp: #b78ad8; --f-th: #c9bdd2;
   /* le stesse dita in inchiostro scuro, leggibili sulla carta (contrasto almeno 4,5:1) */
-  --fi-p: #6a3d94; --fi-r: #1d5c82; --fi-m: #21673d; --fi-li: #7a4f00; --fi-ri: #983f12;
+  --fi-p: #6a3d94; --fi-r: #1d5c82; --fi-m: #21673d; --fi-li: #7a4f00; --fi-ri: #983f12; --fi-th: #4f4260;
   --display: "Bodoni Moda", "Didot", Georgia, serif;
   --title: var(--display);          /* carattere dei titoli: cambia col palco */
   --title-style: normal;
@@ -72,7 +72,7 @@ body {
 .hidden { display: none !important; }
 button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--brass); outline-offset: 3px; border-radius: 8px; }
-.controls svg, .modes svg, .ask svg { stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.controls svg, .modes svg, .tempo-row svg, .ask svg { stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 a { color: var(--brass); }
 
 /* ---------- Intestazione: strumenti di Suona (nome e voci sono in css/nav.css) ---------- */
@@ -247,11 +247,21 @@ body[data-drag="on"] .score, .score:active { cursor: grabbing; }
 .col.sp .dur { background: var(--sp-ink); opacity: .7; }
 /* respiro: la barretta finisce prima, poi un segno di fiato dove la nota tace */
 .col.breath .dur { border-radius: 999px; }
+/* respiro: zona larga quanto la pausa, con un arco sopra e il segno di pausa (croma) al centro, all'altezza delle lettere */
 .breath-mark {
-  grid-row: 3; justify-self: start; position: relative; margin: -.1rem 0 0 calc(var(--step) * .22 + var(--bw, 2rem) - .5rem);
-  width: .5rem; height: .75rem; border-right: 3px solid var(--ink-soft); border-radius: 0 0 70% 0; transform: rotate(14deg);
+  position: absolute; left: calc(var(--step) * .22 + var(--rx, 1rem)); top: calc(var(--staff) + .3rem); width: var(--rw, 1.5rem);
+  height: calc(var(--step) * .82); display: grid; place-items: end center; padding-bottom: calc(var(--step) * .06);
+  border-radius: 10px; background: color-mix(in oklab, var(--br-ink, var(--ink-soft)) 9%, transparent); pointer-events: none;
 }
-.col.done .breath-mark { border-color: var(--ink-done); }
+.breath-mark::before {
+  content: ""; position: absolute; left: 10%; right: 10%; top: calc(var(--step) * .06); height: calc(var(--step) * .2);
+  border: 2.5px solid var(--br-ink, var(--ink-soft)); border-bottom: 0; border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+}
+.breath-mark svg { width: calc(var(--step) * .3); height: calc(var(--step) * .46); overflow: visible; }
+.breath-mark circle { fill: var(--br-ink, var(--ink-soft)); }
+.breath-mark path { fill: none; stroke: var(--br-ink, var(--ink-soft)); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.col.done .breath-mark { --br-ink: var(--ink-done); }
+.col.current .breath-mark { --br-ink: var(--ink); }
 .col.done .dur { background: var(--ink-done); opacity: .6; }
 .col.current .dur { opacity: 1; }
 .dur-fill { position: absolute; inset: 0; background: var(--brass); transform-origin: 0 50%; transform: scaleX(0); }
@@ -280,7 +290,19 @@ body[data-drag="on"] .score, .score:active { cursor: grabbing; }
 /* tasto morto (US): puntino sotto la lettera, due tasti per una nota */
 .col.dead .ch::after { content: ""; position: absolute; left: 50%; bottom: 0; width: .14em; height: .14em; margin-left: -.07em; border-radius: 50%; background: var(--fi-p); }
 .col.nokey .ch { color: var(--err); text-decoration: underline wavy; }
-.col.sp .ch { color: var(--sp-ink); transform: scale(.62) translateY(.35em); }
+/* Spazio: tasto-spazio stilizzato, largo, pieno nel colore del pollice (inchiostro scuro, contrasto ≥ 4,5:1), alto
+   come le lettere, con la barretta chiara del pollice */
+.col.sp .ch { color: var(--fi-th); line-height: 1.12; }
+.spk {
+  position: relative; display: inline-block; vertical-align: -.04em; width: calc(var(--step) * .74); height: calc(var(--step) * .44);
+  border-radius: calc(var(--step) * .11); background: var(--fi-th); box-shadow: 0 2px 0 color-mix(in oklab, var(--fi-th) 60%, black);
+}
+.spk-bar { position: absolute; left: 24%; right: 24%; bottom: 22%; height: max(3px, calc(var(--step) * .07)); border-radius: 999px; background: var(--sheet-solid, var(--paper)); }
+.col.sp.current .spk { transform: scale(1.1); box-shadow: 0 0 0 3px var(--paper), 0 0 0 5.5px var(--ink); }
+.col.done .spk { background: var(--ink-done); box-shadow: none; }
+.col.lyr .l .spk { width: calc(var(--step) * .42); height: calc(var(--step) * .28); vertical-align: 0; }
+.col.lyr .l.sp { font-size: 1em; }
+.col.lyr .l.ok .spk { background: var(--ink-done); }
 .col.done .head { background: var(--brass-deep); border-color: var(--brass-deep); }
 .col.done .ch, .col.done[data-shift] .ch::before { color: var(--ink-done); }
 .col.current .head { border-color: var(--ink); background: var(--brass); transform: translateX(-50%) rotate(-14deg) scale(1.25); }
@@ -750,7 +772,7 @@ body[data-stage="elettronica"] {
   --brass: #43e0ff; --brass-deep: #1aa7c9; --brass-ink: #02161d;
   --paper: #0c1626; --sheet-bg: linear-gradient(180deg, #0c1626, #070c16); --paper-edge: #16233a;
   --ink: #e4f5ff; --ink-soft: #93b3c9; --ink-done: #5c7388;
-  --fi-p: #cfa6f2; --fi-r: #7ccdf2; --fi-m: #7fe0a6; --fi-li: #f5c96f; --fi-ri: #ffaa7c;
+  --fi-p: #cfa6f2; --fi-r: #7ccdf2; --fi-m: #7fe0a6; --fi-li: #f5c96f; --fi-ri: #ffaa7c; --fi-th: #c9bdd2; --sheet-solid: #0c1626;
   --staff-line: #43e0ff2e; --head-line: #43e0ff8c; --sp-ink: #6d8ba3; --hit-c: #43e0ff;
   --title: "Chakra Petch", var(--body); --r-sheet: 8px; --hand-fill: #0f1a2b;
   --stage-bg: linear-gradient(180deg, #08142a 0%, transparent 420px);
@@ -845,3 +867,146 @@ body:not([data-hands="3d"]) .hands-panel { bottom: auto; top: .6rem; }
 .hp-look input[type="color"] { width: 1.6rem; height: 1.4rem; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
 #btn-hands svg { fill: none; }
 .hands-panel svg { stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; }
+
+/* ======================================================================================================
+ * Tempo: «Segue te» (predefinito, il tempo segue chi suona) o «Tempo fisso» (percentuale, consigliato, traguardo)
+ * ==================================================================================================== */
+.tempo-mode { display: inline-flex; gap: .1rem; padding: .12rem; margin-right: .35rem; border: 1px solid var(--line); border-radius: 9px; }
+.tempo-mode button { border: 0; background: transparent; border-radius: 7px; padding: .26rem .55rem; color: var(--muted); font-weight: 600; font-size: .86rem; white-space: nowrap; }
+.tempo-mode button:hover { color: var(--text); }
+.tempo-mode button[aria-checked="true"] { background: var(--brass); color: var(--brass-ink); }
+body[data-tmode="segui"] .tempo .stepper, body[data-tmode="segui"] .tempo .presets, body[data-tmode="segui"] .tempo-read { display: none; }
+body:not([data-tmode="segui"]) .tempo-live { display: none; }
+/* indicatore vivo: percentuale grande, barretta che si muove (tacca al 100%), parole al minuto, freccia su o giù */
+.tempo-live { display: inline-flex; align-items: center; gap: .5rem; padding-right: .5rem; font-variant-numeric: tabular-nums; }
+.tl-pct { font-size: 1.15rem; min-width: 3.2ch; text-align: right; color: var(--text); }
+.tl-bar { position: relative; width: 6.5rem; height: .5rem; border-radius: 999px; background: var(--line); }
+.tl-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 999px; background: var(--brass); transition: width .35s var(--ease); }
+.tl-goal { position: absolute; left: 66.67%; top: -.22rem; bottom: -.22rem; width: 2px; margin-left: -1px; background: var(--text); border-radius: 1px; }
+.tl-wpm { font-size: .88rem; color: var(--text); white-space: nowrap; }
+.tempo-live::after { content: ""; width: 0; height: 0; border: .32rem solid transparent; opacity: 0; transition: opacity .3s; }
+.tempo-live[data-trend="up"]::after { border-bottom: .45rem solid var(--f-lm); border-top-width: 0; opacity: 1; }
+.tempo-live[data-trend="down"]::after { border-top: .45rem solid var(--brass-deep); border-bottom-width: 0; opacity: 1; }
+
+/* ======================================================================================================
+ * Il maestro: nota a margine in alto a sinistra del leggio, sopra le note già suonate (che sfumano)
+ * ==================================================================================================== */
+.maestro {
+  position: absolute; z-index: 3; left: .7rem; top: .55rem; width: min(30%, 21rem); margin: 0; padding: .45rem 1.9rem .5rem .7rem;
+  background: var(--tip-bg, #fffaf0f2); color: var(--ink); border-left: 4px solid var(--hit-c, var(--brass-deep)); border-radius: 4px 10px 10px 4px;
+  box-shadow: 0 6px 18px -10px #0007; font-size: .86rem; line-height: 1.32;
+}
+.maestro p { margin: 0; }
+.maestro-who { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
+.maestro-title { font-family: var(--title); font-style: var(--title-style); font-weight: 600; font-size: 1rem; }
+.maestro-close { position: absolute; right: .2rem; top: .2rem; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ink-soft); }
+.maestro-close:hover { background: #0000000f; color: var(--ink); }
+.maestro-close svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
+body[data-stage="elettronica"] .maestro { --tip-bg: #0f1b2ef2; }
+body[data-stage="pop"] .maestro { border-radius: 6px 18px 18px 6px; }
+.res-maestro { margin: 0 0 .7rem; max-width: 62ch; padding: .45rem .7rem; border-left: 4px solid var(--hit-c, var(--brass-deep)); background: #0000000a; border-radius: 4px; }
+body[data-stage="elettronica"] .res-maestro { background: #ffffff0d; }
+.pianist-line.reached strong { color: #1f6b3d; }
+body[data-stage="elettronica"] .pianist-line.reached strong, body[data-stage="elettronica"] .record strong { color: var(--brass); }
+
+/* catalogo: traguardo pianista sulla scheda */
+.s-pianist { display: inline-flex; align-items: center; gap: .35rem; font-size: .8rem; color: var(--muted); }
+.s-pianist:empty { display: none; }
+.s-pianist svg { width: 1rem; height: 1rem; stroke: currentColor; fill: none; stroke-width: 1.7; flex: none; }
+.s-pianist.done { color: #8fe0ad; font-weight: 600; }
+
+@media (min-width: 721px) and (max-height: 880px) {
+  .maestro { top: .35rem; padding: .3rem 1.8rem .35rem .6rem; font-size: .8rem; line-height: 1.28; }
+  .maestro-title { font-size: .92rem; }
+}
+@media (max-width: 720px) {
+  .maestro { position: static; width: auto; margin: 0 0 .4rem; }
+  .tempo-mode { margin: 0 0 .2rem; }
+  .tempo-live { flex-basis: 100%; }
+}
+
+/* ======================================================================================================
+ * Layout del leggio: prima barra (ascolto e modi), seconda barra (tempo, pausa, ricomincia), poi un solo riquadro
+ * con lo spartito che scorre e, subito sotto, la tastiera con le mani. Un segno unisce la linea di battuta al tasto.
+ * ==================================================================================================== */
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .5rem; margin: 0 0 .4rem; }
+.toolbar .spacer { flex: 1; }
+.listen-group { display: inline-flex; align-items: center; gap: .35rem; }
+.listen-at { display: inline-flex; gap: .1rem; padding: .12rem; border: 1px solid var(--line); border-radius: 9px; }
+.listen-at button { border: 0; background: transparent; border-radius: 7px; padding: .24rem .5rem; color: var(--muted); font-weight: 600; font-size: .82rem; white-space: nowrap; }
+.listen-at button:hover { color: var(--text); }
+.listen-at button[aria-checked="true"] { background: var(--night); color: var(--text); box-shadow: 0 0 0 1px var(--brass-deep) inset; }
+.toolbar .modes { display: inline-flex; flex-wrap: wrap; gap: .4rem; margin: 0; }
+.toolbar .toggle { padding: .38rem .7rem; font-size: .92rem; }
+.toolbar .toggle svg { width: 17px; height: 17px; }
+.tempo-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; }
+.tempo-row .mode-note { margin: 0; flex: 1 1 12rem; }
+.tempo-row .run-actions { margin-left: auto; }
+.desk {
+  position: relative; padding: .5rem; border-radius: calc(var(--r-sheet) + 8px);
+  background: color-mix(in oklab, var(--night-2) 80%, black); border: 1px solid var(--line); box-shadow: 0 30px 60px -30px #000c;
+}
+.desk .stand { box-shadow: 0 2px 0 var(--paper-edge) inset; }
+.desk .instrument { margin-top: .5rem; }
+.desk .keyboard { box-shadow: none; }
+.link { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 2; opacity: 0; transition: opacity .2s; }
+.link.on { opacity: 1; }
+.link path { fill: none; stroke: var(--fc, var(--brass)); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 2 7; }
+.link circle { fill: none; stroke: var(--fc, var(--brass)); stroke-width: 2.5; }
+body[data-preview="on"] .link, body[data-state="paused"] .link { opacity: 0; }
+/* piede della linea di battuta: il segno parte da qui */
+.stand::after { content: ""; position: absolute; left: 50%; bottom: -1px; width: 14px; height: 7px; margin-left: -7px; background: var(--hit-c, var(--brass-deep)); clip-path: polygon(0 100%, 50% 0, 100% 100%); opacity: .9; }
+body[data-stage="popolare"] .stand::after { top: auto; height: 7px; background: var(--hit-c); }
+/* spiegazione al passaggio o al fuoco: una frase, sotto il comando */
+.tip {
+  position: absolute; z-index: 30; max-width: 19rem; padding: .45rem .65rem; border-radius: 8px;
+  background: var(--text); color: var(--night); font-size: .86rem; line-height: 1.3; box-shadow: 0 10px 24px -10px #000c;
+}
+.tip::before { content: ""; position: absolute; left: var(--ax, 50%); width: 10px; height: 10px; margin-left: -5px; background: inherit; transform: rotate(45deg); }
+.tip[data-side="below"]::before { top: -4px; }
+.tip[data-side="above"]::before { bottom: -4px; }
+/* se copre un comando (niente spazio libero) il puntatore la attraversa: non intercetta il clic */
+.tip[data-passive="true"] { pointer-events: none; }
+@media (min-width: 721px) and (max-height: 880px) {
+  .toolbar { margin-bottom: .3rem; gap: .3rem .4rem; }
+  .toolbar .toggle, .toolbar .ghost, .toolbar .primary { padding: .28rem .6rem; font-size: .86rem; }
+  .tempo-row .run-actions .ghost { padding: .22rem .55rem; font-size: .85rem; }
+  .tempo { padding-top: .05rem; padding-bottom: .05rem; }
+  .desk { padding: .35rem; }
+  .desk .instrument { margin-top: .35rem; }
+}
+@media (max-width: 720px) {
+  .desk { display: contents; }
+  .link, .stand::after { display: none; }
+  .toolbar { order: 5; margin-top: .6rem; }
+  .tempo-row { order: 6; margin-top: .4rem; }
+  .maestro { display: none !important; }
+}
+.tempo-row .run-actions svg { width: 17px; height: 17px; }
+.toolbar .toggle, .toolbar .listen { white-space: nowrap; }
+@media (min-width: 1101px) { .toolbar, .toolbar .modes { flex-wrap: nowrap; } }
+@media (min-width: 721px) and (max-height: 880px) {
+  .toolbar .listen { min-width: 0; }
+  .status { margin: .15rem .2rem .2rem; }
+  .picto-box { width: 150px; }
+}
+@media (min-width: 721px) and (max-height: 880px) {
+  .toolbar, .toolbar .modes { gap: .3rem; }
+  .toolbar .toggle, .toolbar .ghost { padding: .28rem .5rem; }
+  .listen-at button { padding: .22rem .42rem; }
+}
+
+/* ---------- Riepilogo: campana delle velocità dello studio e curiosità con fonte ---------- */
+.bell { display: grid; grid-template-columns: minmax(12rem, 18rem) 1fr; gap: .4rem 1.2rem; align-items: center; margin: 1rem 0 0; padding-top: .8rem; border-top: 1px solid var(--rule, #d9ccb3); }
+.bell-svg { width: 100%; height: auto; overflow: visible; }
+.bell-svg .bf { fill: color-mix(in oklab, var(--hit-c, var(--brass-deep)) 16%, transparent); }
+.bell-svg .bc { fill: none; stroke: var(--ink-soft); stroke-width: 1.6; }
+.bell-svg .bx { stroke: var(--ink-soft); stroke-width: 1; }
+.bell-svg .bm { stroke: var(--ink-soft); stroke-width: 1; stroke-dasharray: 2 3; }
+.bell-svg .bl { fill: var(--ink-soft); font-size: 9px; text-anchor: middle; font-family: var(--body); }
+.bell-svg .you { fill: var(--hit-c, var(--brass-deep)); stroke: var(--ink); stroke-width: 1.5; }
+.bell-svg .youl { fill: var(--ink); font-size: 10px; font-weight: 700; text-anchor: middle; font-family: var(--body); }
+.bell-text { margin: 0; font-size: .92rem; max-width: 62ch; }
+.fact { margin: .8rem 0 0; font-size: .92rem; max-width: 70ch; }
+.fact-src { color: var(--ink-soft); font-size: .82rem; }
+@media (max-width: 720px) { .bell { grid-template-columns: 1fr; } }

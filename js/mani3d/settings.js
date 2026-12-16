@@ -59,6 +59,8 @@ export const STYLES = {
   piene: { label: 'Piene al 60%', desc: 'Mani più visibili, ancora un po’ trasparenti.', opacity: 0.6 },
   lettere: { label: 'Lettere sopra le mani', desc: 'Come «Piene al 60%», ma tutte le lettere dei tasti restano scritte sopra le mani.',
     opacity: 0.6, labels: true },
+  colorate: { label: 'Dita colorate', desc: 'Ogni dito ha una tinta leggera del suo colore, più viva verso la punta: lo leghi ai tasti della sua colonna. Il dito che suona si colora di più.',
+    opacity: 0.6, fingerTint: 0.5 },
 };
 export const STYLE_IDS = Object.keys(STYLES);
 
@@ -71,7 +73,7 @@ export function applyStyle(view, id) {
 /** Effetti dello stile della vista (per il disegno). */
 export function styleOf(view) {
   const st = STYLES[view.style] || STYLES.sagoma;
-  return { labels: !!st.labels, rimBoost: st.rimBoost || 0 };
+  return { labels: !!st.labels, rimBoost: st.rimBoost || 0, fingerTint: st.fingerTint || 0 };
 }
 
 /** Predefinito (scelta di Raul): inquadratura «Davanti», stile «Sagoma». */

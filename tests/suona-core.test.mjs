@@ -395,7 +395,7 @@ test('progressi: chiave dieciDita.suona.v2, giri completi per brano, migliori ri
   assert.equal(p.song('passi').runs, 6);
   p.setTempo('passi', 75); p.setLastSong('brilla');
   const saved = JSON.parse(st.getItem(S.STORE_KEY));
-  assert.deepEqual(Object.keys(saved).sort(), ['guide', 'hands', 'lastSong', 'layout', 'lyrics', 'pianist', 'scroll', 'songs', 'tempos', 'v']);
+  assert.deepEqual(Object.keys(saved).sort(), ['guide', 'hands', 'lastSong', 'layout', 'listenAt', 'lyrics', 'maestro', 'pianist', 'pianistSongs', 'scroll', 'songs', 'tempoMode', 'tempos', 'v']);
   assert.deepEqual([saved.tempos.passi, saved.lastSong], [75, 'brilla']);
   // un'altra pagina rilegge gli stessi dati
   const again = new S.ProgressStore(st);
@@ -1092,4 +1092,288 @@ test('preferenze delle mani: 3D accese e modo Specchio di default, aspetto ripul
   const none = new S.ProgressStore(null);
   none.setHands({ mode: 'avanti' });
   assert.equal(none.hands.mode, 'avanti');
+});
+
+// ---------- «Segue te»: il tempo segue chi suona ----------
+const songOf = (id) => S.songById(id);
+/** Sessione con orologio finto: scrive il giro con `gapMs(i)` millisecondi prima della nota i (o una stonatura se err(i)). */
+function playFollow(song, { pct, ms, err = () => false, notes = Infinity } = {}) {
+  let t = 0;
+  const r = new S.SuonaRun({ song, now: () => t, follow: pct });
+  let i = 0;
+  while (!r.done && i < notes) {
+    t += typeof ms === 'function' ? ms(i) : ms;
+    if (err(i)) r.input(r.expected === 'x' ? 'y' : 'x');
+    r.input(r.expected);
+    i++;
+  }
+  return r;
+}
+
+test('Segue te: si parte dal tempo dato e, con note giuste più veloci, si accelera piano (al massimo 3 punti per nota)', () => {
+  const ode = songOf('ode');                         // 160 battiti, quarti
+  const f = new S.TempoFollow(ode, 50);
+  assert.equal(f.bpm, 80);
+  assert.equal(f.measured, false);
+  // primi intervalli: niente cambio finché non ci sono 3 intervalli validi
+  assert.equal(f.note(null), 80);
+  assert.equal(f.note({ ms: 500, beats: 1 }), 80);    // 120 equivalenti
+  assert.equal(f.note({ ms: 500, beats: 1 }), 80);
+  const before = f.value;
+  f.note({ ms: 500, beats: 1 });
+  assert.ok(f.value > before, 'con 3 intervalli il tempo sale');
+  assert.ok(f.value - before <= 0.03 * 160 + 1e-9, 'mai più di 3 punti del brano per nota');
+  // a lungo verso 120, senza superarlo
+  for (let k = 0; k < 40; k++) f.note({ ms: 500, beats: 1 });
+  assert.ok(Math.abs(f.bpm - 120) <= 1, `arriva a circa 120, non ${f.bpm}`);
+  assert.equal(f.summary().reachedPct, 75);
+  assert.equal(f.summary().startPct, 50);
+  assert.equal(f.measured, true);
+  assert.ok(f.summary().trace.every((p, k, a) => k === 0 || Math.abs(p - a[k - 1]) <= 3.05), 'niente scatti tra una nota e l\'altra');
+});
+
+test('Segue te: rallenta più piano di quanto accelera, entro il minimo del brano e il 200%', () => {
+  const ode = songOf('ode');
+  const f = new S.TempoFollow(ode, 100);             // 160
+  for (let k = 0; k < 4; k++) f.note({ ms: 1500, beats: 1 });   // 40 equivalenti
+  const trace = f.summary().trace;
+  for (let k = 1; k < trace.length; k++) assert.ok(trace[k - 1] - trace[k] <= 2.05, 'giù al massimo 2 punti per nota');
+  for (let k = 0; k < 200; k++) f.note({ ms: 5000, beats: 1 });
+  assert.equal(f.bpm, S.minBpm(ode), 'mai sotto il minimo del brano (0,8 note al secondo)');
+  const passi = songOf('passi');
+  const g = new S.TempoFollow(passi, 100);
+  for (let k = 0; k < 300; k++) g.note({ ms: 50, beats: 1 });
+  assert.equal(g.bpm, Math.min(S.BPM_MAX, passi.bpm * 2), 'mai oltre il 200% del brano (e i 200 battiti)');
+});
+
+test('Segue te: le stonature non accelerano mai; pause, respiri e intervalli non validi non contano', () => {
+  const ode = songOf('ode');
+  const f = new S.TempoFollow(ode, 50);
+  for (let k = 0; k < 4; k++) f.note({ ms: 750, beats: 1 });     // 80: fermo
+  const at = f.value;
+  f.error();
+  for (let k = 0; k < S.FOLLOW.CALM; k++) { f.note({ ms: 300, beats: 1 }); assert.ok(f.value <= at + 1e-9, 'dopo la stonatura non sale'); }
+  // un respiro (la nota prima aveva rest) e un intervallo nullo non entrano nella mediana
+  const g = new S.TempoFollow(ode, 50);
+  for (let k = 0; k < 4; k++) g.note({ ms: 750, beats: 1 });
+  const used = g.used;
+  g.note({ ms: 100, beats: 2, rest: 1 }); g.note(null); g.note({ ms: 0, beats: 1 });
+  assert.equal(g.used, used);
+  assert.equal(g.bpm, 80);
+});
+
+test('Segue te: le attese non fanno salire il tempo (il passo si muove solo con un intervallo valido)', () => {
+  const passi = songOf('passi');
+  const f = new S.TempoFollow(passi, 68);
+  const start = f.pct;
+  for (let k = 0; k < 3; k++) f.note({ ms: 180, beats: 1 });   // tre intervalli rapidi
+  const after = f.pct;
+  assert.ok(after <= start + 3.05, `un solo passo: ${after}`);
+  for (let k = 0; k < 30; k++) f.note(null);                    // 30 note dopo attese lunghe: non valgono
+  assert.equal(f.pct, after, 'senza intervalli validi il tempo resta fermo');
+  assert.equal(f.used, 3);
+  // nella sessione, con attese segnate come nella UI (markWait): il record non sale
+  let t = 0;
+  const r = new S.SuonaRun({ song: passi, now: () => t, follow: 68 });
+  for (let k = 0; k < 4; k++) { t += 180; r.input(r.expected); }
+  const mid = r.follow.pct;
+  while (!r.done) { t += 8000; r.markWait && r.markWait(); r.input(r.expected); }
+  const s = r.summary();
+  assert.ok(s.follow.reachedPct <= Math.round(mid) + 1, `dopo le attese resta a ${mid}, non ${s.follow.reachedPct}`);
+  const p = new S.ProgressStore(fakeStorage());
+  p.record(s, '2026-12-16');
+  const best = p.song('passi') && p.song('passi').bestTempo;
+  assert.ok(!best || best <= Math.round(passi.bpm * (mid + 1) / 100), `record ${best}`);
+});
+
+test('Segue te: a coppie veloci con lunghe attese il tempo non sale e non c\'è record (le attese pesano)', () => {
+  const passi = songOf('passi');
+  const start = S.recommendedPct(passi);
+  let t = 0, i = 0;
+  const r = new S.SuonaRun({ song: passi, now: () => t, follow: start });
+  while (!r.done) { if (i % 2 === 0) { t += 8000; r.markWait(); } else t += 120; r.input(r.expected); i++; }
+  const s = r.summary();
+  assert.ok(s.follow.reachedPct <= start, `chi aspetta lo scorrimento non accelera: ${s.follow.reachedPct}% (partenza ${start}%)`);
+  assert.ok(s.follow.trace.every((p) => p <= new S.TempoFollow(passi, start).pct + 1e-9), 'mai sopra la partenza');
+  assert.ok(s.follow.steady < 75, `regolarità bassa: ${s.follow.steady}`);
+  const p = new S.ProgressStore(fakeStorage());
+  const rec = p.record(s, '2026-12-16');
+  assert.equal(rec.entry.bestTempo, null, 'nessun record di tempo');
+  // tre note veloci per ogni attesa: neppure così
+  t = 0; i = 0;
+  const q = new S.SuonaRun({ song: passi, now: () => t, follow: start });
+  while (!q.done) { if (i % 4 === 0) { t += 6000; q.markWait(); } else t += 150; q.input(q.expected); i++; }
+  assert.ok(q.summary().follow.reachedPct <= start, `a raffiche di 4: ${q.summary().follow.reachedPct}%`);
+  // un giocatore regolare più veloce sale ancora e il record vale
+  t = 0;
+  const g = new S.SuonaRun({ song: passi, now: () => t, follow: start });
+  const beat = 60000 / passi.bpm;
+  let prev = null;
+  while (!g.done) { t += prev ? prev.beats * beat * 0.9 : 0; prev = g.note; g.input(g.expected); }
+  const gs = g.summary();
+  assert.ok(gs.follow.reachedPct > start + 10, `regolare e svelto: ${gs.follow.reachedPct}`);
+  assert.ok(gs.follow.steady >= 75, `regolare: ${gs.follow.steady}`);
+  assert.ok(new S.ProgressStore(fakeStorage()).record(gs, '2026-12-16').entry.bestTempo > 0);
+});
+
+test('Segue te: una sola distrazione non abbassa il tempo, blocca solo la salita per qualche nota', () => {
+  const ode = songOf('ode');
+  const f = new S.TempoFollow(ode, 50);             // 80
+  for (let k = 0; k < 6; k++) f.note({ ms: 750, beats: 1 });
+  const at = f.value;
+  f.note({ ms: 30000, beats: 1, wait: true });
+  assert.ok(Math.abs(f.value - at) < 1e-9, 'una attesa sola non fa scendere');
+  f.note({ ms: 500, beats: 1 });
+  assert.ok(f.value <= at + 1e-9, 'subito dopo l\'attesa non sale');
+  for (let k = 0; k < 8; k++) f.note({ ms: 500, beats: 1 });
+  assert.ok(f.value > at, 'uscita l\'attesa dalla finestra, risale');
+});
+
+test('Segue te nella sessione: tasti rapidi accelerano, tasti rapidi con stonature no; il riepilogo dice dove sei arrivato', () => {
+  const ode = songOf('ode');
+  // a 80 battiti una semiminima = 750 ms: si scrive ogni 400 ms la durata scritta della nota precedente
+  const quick = (r) => (i) => 400;
+  const fast = playFollow(ode, { pct: 50, ms: quick() });
+  const s = fast.summary();
+  assert.equal(s.tempoMode, 'segui');
+  assert.equal(s.follow.startPct, 50);
+  assert.ok(s.follow.reachedPct > 60, `accelera: ${s.follow.reachedPct}`);
+  assert.ok(s.follow.measured);
+  // una stonatura ogni 3 note: ogni intervallo dopo la stonatura non vale e il tempo non sale mai
+  const bad = playFollow(ode, { pct: 50, ms: quick(), err: (i) => i % 3 === 0 });
+  assert.ok(bad.summary().follow.reachedPct <= 50, `con le stonature non accelera: ${bad.summary().follow.reachedPct}`);
+  assert.ok(bad.summary().follow.trace.every((p) => p <= 50));
+  // tempo fisso: nessun inseguimento
+  let t = 0;
+  const fixed = new S.SuonaRun({ song: ode, now: () => t });
+  while (!fixed.done) { t += 400; fixed.input(fixed.expected); }
+  assert.deepEqual([fixed.summary().tempoMode, fixed.summary().follow], ['fisso', null]);
+});
+
+test('stonature: il riepilogo dice cosa si è scritto al posto di cosa e dove (per i consigli del maestro)', () => {
+  const r = new S.SuonaRun({ song: songOf('ode') });
+  r.input('f'); r.input('k'); r.input('k'); r.input('j');
+  const s = r.summary();
+  assert.deepEqual(s.confusions, { j: { k: 2 } });
+  assert.deepEqual(s.errorAt, [1, 1]);
+});
+
+test('proposta con Segue te: prima la precisione, poi «sei arrivato al N%: prossimo obiettivo», mai blocchi', () => {
+  const ode = songOf('ode'), passi = songOf('passi');
+  const follow = (reachedPct, measured = true) => ({ startPct: 50, reachedPct, reachedBpm: Math.round(ode.bpm * reachedPct / 100), peakPct: reachedPct, measured, intervals: 20 });
+  const base = { only: null, accuracy: 98, errors: 1, keyErrors: { r: 1 }, worst: { ch: 'r', n: 1 }, rhythm: { bpm: 100, steady: 50, intervals: 30 }, jumps: { back: 0, skipped: 0 } };
+  const low = S.advice({ ...base, accuracy: 90, keyErrors: { r: 5 }, follow: follow(80) }, { bpm: 128, song: ode });
+  assert.equal(low.kind, 'review', 'sotto il 95% il ripasso, anche se sei arrivato veloce');
+  const a = S.advice({ ...base, follow: follow(63) }, { bpm: 100, song: ode });
+  assert.deepEqual([a.kind, a.goal], ['goal', 70]);
+  assert.match(a.text, /Sei arrivato al 63% del brano: prossimo obiettivo il 70%/);
+  assert.equal(S.advice({ ...base, follow: follow(95) }, { bpm: 150, song: ode }).goal, 100);
+  const done = S.advice({ ...base, follow: follow(104) }, { bpm: 166, song: passi });
+  assert.equal(done.kind, 'next');
+  assert.equal(S.advice({ ...base, only: 1, follow: follow(70) }, { bpm: 112, song: ode }).kind, 'whole');
+  assert.match(S.advice({ ...base, follow: follow(70, false) }, { bpm: 112, song: ode }).text, /non si è potuto misurare/);
+  // la regolarità bassa non blocca: con Segue te il passo dopo è il tempo raggiunto
+  assert.equal(S.verdict({ ...base, notes: 62, rhythm: { bpm: 100, steady: 90, intervals: 30 }, follow: follow(63) }, { song: ode, bpm: 60 }), 'Pulito e a tempo: 1 stonatura su 62 note.');
+});
+
+test('record con Segue te: vale il tempo raggiunto, solo con precisione ≥95% e tempo misurato', () => {
+  const st = fakeStorage();
+  const p = new S.ProgressStore(st);
+  const f = (bpm, measured = true, steady = 90) => ({ startPct: 50, reachedPct: 70, reachedBpm: bpm, peakPct: 70, measured, intervals: 20, steady });
+  p.record(run({ follow: f(60), rhythm: { bpm: 40, steady: 20, intervals: 30 } }), '2026-12-14');
+  assert.equal(p.song('passi').bestTempo, 60, 'il tempo raggiunto: conta la regolarità rispetto al tempo che segue, non il ritmo globale');
+  p.record(run({ follow: f(80, true, 60) }), '2026-12-14');
+  assert.equal(p.song('passi').bestTempo, 60, 'niente record con regolarità sotto il 75% (come a tempo fisso)');
+  p.record(run({ follow: f(90), accuracy: 90 }), '2026-12-14');
+  p.record(run({ follow: f(95, false), accuracy: 99 }), '2026-12-14');
+  assert.equal(p.song('passi').bestTempo, 60, 'niente record sotto il 95% o senza misura');
+  const r = p.record(run({ follow: f(72) }), '2026-12-15');
+  assert.deepEqual(r.records, { accuracy: false, tempo: true });
+});
+
+test('preferenze: modalità del tempo (predefinita Segue te) e maestro (acceso) ricordate e conservate dall\'azzeramento', () => {
+  const st = fakeStorage();
+  const p = new S.ProgressStore(st);
+  assert.deepEqual([p.tempoMode, p.maestro], ['segui', true]);
+  p.setTempoMode('fisso'); p.setMaestro(false); p.setTempoMode('boh');
+  const q = new S.ProgressStore(st);
+  assert.deepEqual([q.tempoMode, q.maestro], ['fisso', false]);
+  q.reset();
+  assert.deepEqual([new S.ProgressStore(st).tempoMode, new S.ProgressStore(st).maestro], ['fisso', false]);
+  const bad = new S.ProgressStore(fakeStorage({ [S.STORE_KEY]: JSON.stringify({ v: 2, tempoMode: 'veloce', maestro: 'no' }) }));
+  assert.deepEqual([bad.tempoMode, bad.maestro], ['segui', true]);
+});
+
+test('pianista: traguardo a parte per brano (migliore, giri, ≥90% = completato), non tocca i record del giro', () => {
+  const st = fakeStorage();
+  const p = new S.ProgressStore(st);
+  assert.equal(S.PIANIST_GOAL, 90);
+  assert.equal(p.pianistOf('passi'), null);
+  const a = p.recordPianist(run(), { kept: 5, total: 8 }, '2026-12-14');
+  assert.deepEqual([a.pct, a.record, a.reached, a.entry.best, a.entry.done], [63, false, false, 63, false]);
+  assert.equal(p.song('passi'), null, 'i record del giro non cambiano');
+  const b = p.recordPianist(run(), { kept: 8, total: 8 }, '2026-12-15');
+  assert.deepEqual([b.record, b.reached, b.entry.best, b.entry.runs, b.entry.done], [true, true, 100, 2, true]);
+  const c = p.recordPianist(run(), { kept: 2, total: 8 }, '2026-12-16');
+  assert.deepEqual([c.record, c.reached, c.entry.best, c.entry.kept, c.entry.runs], [false, false, 100, 8, 3], 'il migliore resta');
+  // frase da sola, giro con salti, nessuna nota lunga: non contano
+  assert.equal(p.recordPianist(run({ only: 0 }), { kept: 1, total: 1 }, '2026-12-16'), null);
+  assert.equal(p.recordPianist(run({ jumps: { back: 1, skipped: 0 } }), { kept: 1, total: 1 }, '2026-12-16'), null);
+  assert.equal(p.recordPianist(run(), { kept: 0, total: 0 }, '2026-12-16'), null);
+  // testo della canzone: traguardo a parte
+  p.recordPianist(run({ mode: 'testo' }), { kept: 1, total: 4 }, '2026-12-16');
+  assert.equal(p.pianistOf('passi~testo').best, 25);
+  assert.equal(new S.ProgressStore(st).pianistOf('passi').done, true);
+  p.reset();
+  assert.equal(new S.ProgressStore(st).pianistOf('passi'), null, 'azzerato con i progressi');
+  const bad = new S.ProgressStore(fakeStorage({ [S.STORE_KEY]: JSON.stringify({ v: 2, pianistSongs: { passi: { kept: 9, total: 3, runs: 1 }, ode: { kept: 1, total: 2, runs: 0 }, ok: { kept: 1, total: 2, runs: 1, last: 'ieri' } } }) }));
+  assert.deepEqual([bad.pianistOf('passi'), bad.pianistOf('ode'), bad.pianistOf('ok').best, bad.pianistOf('ok').last], [null, null, 50, null]);
+});
+
+test('pianista: il conto usa tutte le note lunghe del giro; accendere la modalità sull\'ultima nota non basta', () => {
+  const passi = songOf('passi');
+  const piece = S.buildPiece(null, passi);
+  const longs = S.timeline(piece).filter((n) => S.isLongNote(S.soundBeats(n))).length;
+  assert.ok(longs >= 2, `Passi di casa ha più note lunghe (${longs})`);
+  // solo l'ultima tenuta (modalità accesa all'ultima nota): 1 su tutte, non 1 su 1
+  const t = S.pianistTally(piece, [{ kept: true }]);
+  assert.deepEqual(t, { kept: 1, total: longs });
+  assert.ok(S.pianistPct(t.kept, t.total) < S.PIANIST_GOAL);
+  // modalità cambiata a giro iniziato (spenta e riaccesa compresa): il giro non conta
+  assert.equal(S.pianistTally(piece, Array(longs).fill({ kept: true }), { whole: false }), null);
+  // tutte tenute: 100%; una frase da sola conta le sue note lunghe
+  assert.deepEqual(S.pianistTally(piece, Array(longs + 3).fill({ kept: true })), { kept: longs, total: longs });
+  const k = piece.phrases.findIndex((p) => p.notes.some((n) => S.isLongNote(S.soundBeats(n))));
+  const inK = piece.phrases[k].notes.filter((n) => S.isLongNote(S.soundBeats(n))).length;
+  assert.equal(S.pianistTally(piece, [], { first: k, last: k }).total, inK);
+});
+
+test('ascolto: al tempo del brano per default, «al mio tempo» ricordato e conservato dall\'azzeramento', () => {
+  const st = fakeStorage();
+  const p = new S.ProgressStore(st);
+  assert.equal(p.listenAt, 'brano');
+  p.setListenAt('mio'); p.setListenAt('veloce');
+  assert.equal(new S.ProgressStore(st).listenAt, 'mio');
+  p.reset();
+  assert.equal(new S.ProgressStore(st).listenAt, 'mio');
+  assert.equal(new S.ProgressStore(fakeStorage({ [S.STORE_KEY]: JSON.stringify({ v: 2, listenAt: 3 }) })).listenAt, 'brano');
+});
+
+test('striscia a passo regolare (gioco normale): stessa distanza tra le lettere, durata nella barretta', () => {
+  const elisa = S.songById('elisa') || S.catalog().find((g) => new Set(g.phrases.flatMap((p) => p.notes.map((n) => n.beats))).size > 2);
+  const tl = S.timeline(S.buildPiece(null, elisa));
+  const step = 50;
+  const L = S.stripLayout(tl, step, S.shortestBeats(S.buildPiece(null, elisa)), null, { uniform: true });
+  assert.equal(L.uniform, true);
+  // dentro una frase la distanza è sempre la stessa, qualunque sia la durata
+  const inPhrase = L.xs.slice(1).map((x, j) => (tl[j + 1].i === 0 ? null : x - L.xs[j])).filter((d) => d !== null);
+  assert.ok(inPhrase.every((d) => Math.abs(d - step * S.STRIP.EVEN) < 1e-9), 'passo uniforme');
+  // la barretta dice la durata: più lunga per le note più lunghe, mai oltre lo spazio della lettera
+  const byBeats = new Map(tl.map((n, j) => [n.beats, L.bars[j]]));
+  const beats = [...byBeats.keys()].sort((a, b) => a - b);
+  for (let k = 1; k < beats.length; k++) assert.ok(byBeats.get(beats[k]) >= byBeats.get(beats[k - 1]), `barretta ${beats[k]} ≥ ${beats[k - 1]}`);
+  assert.ok(L.bars.every((b, j) => b <= L.gaps[j]));
+  // modalità pianista: distanze proporzionali alla durata (come prima)
+  const P = S.stripLayout(tl, step, S.shortestBeats(S.buildPiece(null, elisa)));
+  assert.ok(!P.uniform && new Set(P.gaps.map((g) => g.toFixed(3))).size > 1);
 });

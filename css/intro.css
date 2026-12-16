@@ -1,0 +1,82 @@
+/* «Guarda come si fa» (js/mani3d/intro.js): finestra sopra Suona (e sopra la guida iniziale), scena 3D 16:9 con
+ * sottotitoli, oppure quattro schede ferme (movimento ridotto, niente WebGL). Usa i gettoni di colore di suona.css. */
+
+.iv { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: clamp(.4rem, 2vw, 1.2rem);
+  background: #07050acc; backdrop-filter: blur(4px); }
+.iv[hidden] { display: none; }
+.iv-box { width: min(72rem, 100%, calc((100vh - 7.5rem) * 16 / 9)); min-width: min(100%, 20rem); display: flex; flex-direction: column; gap: .6rem;
+  background: var(--night-2, #1c1521); color: var(--text, #f1e9dc); border: 1px solid var(--line, #3a2f40); border-radius: 18px;
+  padding: clamp(.6rem, 1.6vw, 1rem); box-shadow: 0 30px 70px -20px #000; max-height: calc(100vh - 1rem); overflow: auto; }
+.iv-title { margin: 0; font-family: var(--title, Georgia, serif); font-style: var(--title-style, normal); font-weight: 600;
+  font-size: clamp(1.1rem, 2.4vw, 1.5rem); }
+.iv-title:focus { outline: none; }
+.iv-title:focus-visible { outline: 2px solid var(--brass, #e2b45c); outline-offset: 4px; border-radius: 4px; }
+
+/* scena */
+.iv-stage { position: relative; aspect-ratio: 16 / 9; width: 100%; border-radius: 12px; overflow: hidden; background: #120d16; }
+.iv[data-mode="cards"] .iv-stage { display: none; }
+.iv-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.iv-sub { position: absolute; left: 50%; bottom: 6%; z-index: 2; transform: translateX(-50%); margin: 0; max-width: 90%;
+  padding: .35em .8em; border-radius: 10px; background: #0b080dd9; color: #fff8ec; text-align: center;
+  font-family: var(--body, system-ui, sans-serif); font-weight: 600; font-size: clamp(1rem, 2.6vw, 1.75rem); line-height: 1.25;
+  opacity: 0; transition: opacity .25s ease; pointer-events: none; }
+.iv-sub.on { opacity: 1; }
+.iv-wait, .iv-poster, .iv-end { position: absolute; inset: 0; z-index: 3; display: none; place-content: center; justify-items: center;
+  gap: 1rem; padding: 1rem; text-align: center; }
+.iv[data-phase="loading"] .iv-wait { display: grid; color: var(--muted, #b6a8b9); }
+.iv[data-phase="poster"] .iv-poster { display: grid; background: linear-gradient(#0b080d40, #0b080dc0); }
+.iv[data-phase="end"] .iv-end { display: grid; background: #0b080dcc; }
+.iv-poster-note { margin: 0; max-width: 34ch; color: #fff8ec; font-size: 1.05rem; text-shadow: 0 1px 6px #000; }
+.iv-end-title { margin: 0; max-width: 26ch; font-family: var(--title, Georgia, serif); font-style: var(--title-style, normal);
+  font-size: clamp(1.3rem, 3.4vw, 2.2rem); line-height: 1.2; color: #fff8ec; }
+.iv-end-actions { display: flex; gap: .8rem; flex-wrap: wrap; justify-content: center; }
+.iv .iv-big { font-size: 1.15rem; padding: .8rem 1.5rem; border-radius: 12px; }
+
+/* schede ferme */
+.iv-cards { display: none; }
+.iv[data-mode="cards"] .iv-cards { display: grid; grid-template-columns: minmax(0, 24rem) minmax(0, 1fr); gap: 1.2rem; align-items: center; background: var(--paper, #f4ecdc); color: var(--ink, #241a25); border-radius: 12px;
+  padding: clamp(.8rem, 3vw, 1.6rem); }
+.iv-count { margin: 0; color: var(--ink-soft, #66545f); font-size: .85rem; }
+.iv-cards h3 { margin: .3rem 0 .4rem; font-family: var(--title, Georgia, serif); font-size: clamp(1.3rem, 3.5vw, 1.9rem); }
+.iv-cards h3:focus { outline: none; }
+.iv-cards p { margin: 0; max-width: 60ch; font-size: 1.05rem; }
+.iv-card-pic { margin: .4rem 0; }
+.iv-pic { width: min(100%, 26rem); height: auto; display: block; }
+.iv-pic-screen { fill: #241a25; }
+.iv-pic-text { fill: #f4ecdc; font: 600 12px var(--body, sans-serif); }
+.iv-pic-stand, .iv-pic-kb { fill: #66545f; }
+.iv-pic-desk { fill: #c9b796; }
+.iv-pic-head, .iv-pic-body { fill: #8a7892; }
+.iv-pic-gaze { stroke: var(--brass-deep, #b98a32); stroke-width: 3; stroke-dasharray: 5 5; fill: none; }
+.iv-pic-fingers circle { fill: #d7bd96; stroke: #6b5440; }
+.iv-pic-hands path { stroke: #e2b45c; stroke-width: 3; fill: none; stroke-linecap: round; }
+
+/* barra dei comandi */
+.iv-bar { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.iv-spacer { flex: 1; }
+.iv-bar .link-btn { font-size: 1rem; }
+.iv[data-mode="film"] #iv-back, .iv[data-mode="film"] #iv-next { display: none; }
+.iv[data-mode="cards"] #iv-replay { display: none; }
+.iv[data-mode="film"][data-phase="loading"] #iv-replay, .iv[data-mode="film"][data-phase="poster"] #iv-replay { visibility: hidden; }
+#iv-back[hidden] { display: none; }
+
+/* esportazione video: solo la scena, a tutto schermo */
+.iv[data-export] { padding: 0; background: #000; }
+.iv[data-export] .iv-box { width: 100vw; max-height: none; padding: 0; border: 0; border-radius: 0; gap: 0; }
+.iv[data-export] .iv-title, .iv[data-export] .iv-bar { display: none; }
+.iv[data-export] .iv-stage { border-radius: 0; }
+.iv[data-export] .iv-sub { transition: none; }
+
+@media (prefers-reduced-motion: reduce) { .iv-sub { transition: none; } }
+
+/* icone dei comandi: tratto come nel resto di Suona */
+.iv .iv-bar svg, .iv .iv-end svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.iv .primary svg { fill: currentColor; stroke: none; }
+
+/* pulsante nell'intestazione: come «Guida» */
+#btn-howto[hidden] { display: none; }
+#btn-howto svg { width: 18px; height: 18px; }
+@media (max-width: 1100px) { #btn-howto span { display: none; } }
+@media (max-width: 720px) { #btn-howto { padding: .4rem .5rem; margin-left: 0; } }
+.iv-note { color: var(--muted, #b6a8b9); font-size: .9rem; }
+@media (max-width: 720px) { .iv[data-mode="cards"] .iv-cards { grid-template-columns: 1fr; } }

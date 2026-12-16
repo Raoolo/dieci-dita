@@ -10,7 +10,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loopSubdivide } from './subdivide.js';
-import { bodyWeights, buildOffset, injectBuild, shellGeometry, hairMaterial, hairColorFor, HAIR_SHELLS } from './body.js';
+import { createCornetto } from './charm.js';
+import { bodyWeights, buildOffset, injectBuild, strandGeometry, hairMaterial, hairColorFor, hairDrawCount, HAIR_SHELLS } from './body.js';
 
 const CHAINS = {
   thumb: ['thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip'],
@@ -197,17 +198,20 @@ export class Hand {
     this._buildHair();
   }
 
-  /** Peli: gusci sulla mano (con lo skinning) e sull'avambraccio. Nascosti finché la quantità è 0. */
+  /** Peli: ciuffi sottili sulla mano (con lo skinning) e sull'avambraccio. Nascosti finché la quantità è 0. */
   _buildHair() {
     const u = this.material.userData.u;
     const knuckle = new THREE.Vector3().setFromMatrixPosition(this.rest['middle-finger-phalanx-proximal']);
     this.hairU = {
-      uHair: { value: 0 }, uHairLen: { value: 0.002 }, uCount: { value: HAIR_SHELLS },
+      uHair: { value: 0 }, uCount: { value: HAIR_SHELLS },
       uComb: { value: knuckle.clone().sub(this.wristRest).normalize() },
       uHairColor: { value: new THREE.Color('#4a3326') }, uHairAlpha: { value: 1 }, uBuild: u.uBuild,
     };
     const hw = this._hairW1;
-    const geo = shellGeometry(this._g1, (a, b, c) => hw[a] + hw[b] + hw[c] > 0.03);
+    const comb = this.hairU.uComb.value;
+    // mano: dorso rado e corto, polso più fitto; verso le dita
+    const geo = strandGeometry(this._g1, hw, { count: 1800, comb, width: 0.00014, seed: this.side === 'l' ? 11 : 12, skinned: true,
+      len: (w, r) => 0.0014 + 0.0018 * w + 0.0009 * r });
     const hand = new THREE.SkinnedMesh(geo, hairMaterial(this.hairU));
     hand.bind(this.mesh.skeleton, this.mesh.bindMatrix);
     hand.frustumCulled = false;
@@ -220,9 +224,12 @@ export class Hand {
       const nrm = tg.attributes.normal, n = nrm.count;
       const hwArm = new Float32Array(n);
       const v = new THREE.Vector3();
-      for (let i = 0; i < n; i++) { v.fromBufferAttribute(nrm, i); const f = v.dot(this.back); hwArm[i] = Math.min(1, Math.max(0, (f + 0.45) / 0.6)); }
+      // avambraccio: fitto sul lato del dorso, rado sui fianchi, niente sotto
+      for (let i = 0; i < n; i++) { v.fromBufferAttribute(nrm, i); const f = v.dot(this.back); hwArm[i] = Math.min(1, Math.max(0, (f + 0.35) / 0.7)); }
       tg.setAttribute('aHairW', new THREE.BufferAttribute(hwArm, 1));
-      const ag = shellGeometry(tg, (a, b, c) => hwArm[a] + hwArm[b] + hwArm[c] > 0.03);
+      // i peli dell'avambraccio vanno verso la mano, lungo il braccio
+      const ag = strandGeometry(tg, hwArm, { count: 2600, comb, seed: this.side === 'l' ? 21 : 22,
+        len: (w, r) => 0.0026 + 0.0012 * w + 0.0016 * r, width: 0.00012, lift: 0.26 });
       const arm = new THREE.Mesh(ag, hairMaterial(this.hairU, { arm: true }));
       arm.frustumCulled = false;
       arm.renderOrder = 3;
@@ -230,11 +237,17 @@ export class Hand {
       this.armature.add(arm);
       this.hairMeshes.push(arm);
     }
-    this.hairTriangles = this.hairMeshes.reduce((s, mm) => s + mm.geometry.index.count / 3, 0);
+    this.hairTriangles = this.hairMeshes.reduce((s, mm) => s + mm.geometry.attributes.position.count / 3, 0);
   }
 
   /** Gusci di peli attivi (per alleggerire se i fotogrammi calano). */
-  setHairShells(n) { this.hairU.uCount.value = Math.max(2, Math.min(HAIR_SHELLS, n)); }
+  setHairShells(n) { this.hairU.uCount.value = Math.max(2, Math.min(HAIR_SHELLS, n)); this._hairRange(); }
+  /** Solo i ciuffi tenuti passano dalla GPU (anche skinning e vertici), non solo dalla rasterizzazione. */
+  _hairRange() {
+    const hu = this.hairU;
+    if (!hu || !this.hairMeshes) return;
+    for (const hm of this.hairMeshes) hm.geometry.setDrawRange(0, hairDrawCount(hm.geometry.userData.strands, hu.uHair.value, hu.uCount.value));
+  }
   /**
    * Avambraccio che sfuma nel buio: si estrude l'anello aperto del polso (il bordo della mesh) all'indietro,
    * allargandolo appena, con opacità che scende a zero. Così il taglio del modello non si vede da nessuna
@@ -442,6 +455,57 @@ export class Hand {
    * Stato delle dita per lo shader: { index: [colore, 0..1], ... } = dito che sta per suonare (colore della punta
    * e opacità piena). Le dita assenti tornano pelle.
    */
+  /**
+   * Anello del portafortuna sul mignolo (spazio armatura, a riposo): a metà della falange prossimale, raggio dalla
+   * pelle intorno a quell'osso. Calcolato una volta.
+   */
+  _pinkyRing() {
+    if (this._ring) return this._ring;
+    const bone = 'pinky-finger-phalanx-proximal';
+    const pp = (n) => new THREE.Vector3().setFromMatrixPosition(this.rest[n]);
+    const p0 = pp(bone), p1 = pp('pinky-finger-phalanx-intermediate');
+    const axis = p1.clone().sub(p0);
+    const len = axis.length();
+    axis.normalize();
+    const c0 = p0.clone().addScaledVector(axis, len * 0.45);
+    const g = this.mesh.geometry, pos = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    const bi = this.mesh.skeleton.bones.findIndex((b) => b.name === bone);
+    const d = [];
+    const v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      let w = 0;
+      for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === bi) w += sw.getComponent(i, k);
+      if (w < 0.6) continue;
+      v.fromBufferAttribute(pos, i).sub(c0);
+      const along = v.dot(axis);
+      if (Math.abs(along) > len * 0.12) continue;
+      d.push(v.addScaledVector(axis, -along).length());
+    }
+    d.sort((a, b) => a - b);
+    const r = d.length ? d[Math.floor(d.length * 0.6)] : 0.0075;
+    const B = this.back.clone().addScaledVector(axis, -this.back.dot(axis)).normalize();
+    const A = new THREE.Vector3().crossVectors(B, axis).normalize();
+    const ulnar = p0.clone().sub(pp('index-finger-phalanx-proximal')).normalize();
+    this._ring = { bone, c0, A, B, ra: r, rb: r, back: axis, dorsal: this.back.clone(), ulnar };
+    return this._ring;
+  }
+
+  /** Portafortuna: 'cornetto' (anellino sul mignolo) oppure null. Segue il dito; trasparenza dallo stile (setLook). */
+  setCharm(kind) {
+    const want = kind === 'cornetto' ? kind : null;
+    if ((this.charm ? this.charm.kind : null) === want) return;
+    if (this.charm) { this.charm.group.removeFromParent(); this.charm.dispose(); this.charm = null; }
+    if (!want) return;
+    const ring = this._pinkyRing();
+    const c = createCornetto(ring, this.side);
+    c.kind = want;
+    c.setOpacity(this._opacity ?? 1);
+    // dallo spazio armatura a riposo allo spazio dell'osso: poi segue la falange
+    c.group.applyMatrix4(this.rest[ring.bone].clone().invert());
+    this.bones[ring.bone].add(c.group);
+    this.charm = c;
+  }
+
   /** Quanto la mano sta suonando (0..1): il dito più attivo. */
   activity() { return Math.max(0, ...Object.values(this.active || {}).map((s) => s[1])); }
 
@@ -461,18 +525,24 @@ export class Hand {
   }
 
   /** Aspetto della vista: tono della pelle, opacità di base, smalto ({ mode, color }, colori per dito). */
-  setLook({ skin, opacity, nail, fingerColors, rimBoost = 0, activeOpacity = 0.78, build = 0, hair = null }) {
+  setLook({ skin, opacity, nail, fingerColors, rimBoost = 0, activeOpacity = 0.78, build = 0, hair = null, fingerTint = 0 }) {
+    this._opacity = opacity;
+    if (this.charm) this.charm.setOpacity(opacity);
+    // stile «Dita colorate»: ogni dito tinto appena del suo colore, più verso la punta
+    const uu = this.material.userData.u;
+    uu.uTintAll.value = fingerTint;
+    if (fingerColors) FINGER_ORDER.forEach((f, i) => uu.uFC.value[i + 1].set(fingerColors[f] || '#ffffff'));
     const off = buildOffset(build);
     this.material.userData.u.uBuild.value = off;
     const amount = hair ? hair.amount : 0;
     const hu = this.hairU;
     if (hu) {
       hu.uHair.value = amount;
-      hu.uHairLen.value = 0.001 + 0.002 * amount;
       hu.uHairColor.value.copy(hairColorFor(hair ? hair.color : 'auto', skin.color));
       // i peli si attenuano con l'opacità della mano: con la Sagoma restano leggeri
       hu.uHairAlpha.value = Math.min(1, Math.pow(opacity, 1.5) * 1.15);
       for (const hm of this.hairMeshes) hm.visible = amount > 0;
+      this._hairRange();
     }
     for (const n of Object.values(this.nails || {})) {
       // l'unghia segue la pelle che si allarga (poco: le punte cambiano appena)
@@ -580,6 +650,8 @@ function skinMaterial() {
     uRim: { value: 0.06 },
     uRimColor: { value: new THREE.Color('#ffd9c4') },
     uBuild: { value: 0 },
+    uTintAll: { value: 0 },
+    uFC: { value: Array.from({ length: 6 }, () => new THREE.Color('#ffffff')) },
   };
   mat.userData.u = u;
   mat.onBeforeCompile = (sh) => {
@@ -588,19 +660,23 @@ function skinMaterial() {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
 attribute float aFinger; attribute float aTipW; attribute float aOwnW;
-uniform float uI[6]; uniform float uA[6]; uniform vec3 uTint[6];
-varying float vTintK; varying float vAlphaK; varying vec3 vTint;`)
+uniform float uI[6]; uniform float uA[6]; uniform vec3 uTint[6]; uniform float uTintAll; uniform vec3 uFC[6];
+varying float vTintK; varying float vAlphaK; varying vec3 vTint; varying float vBaseK; varying vec3 vFC;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 int fIdx = int(aFinger + 0.5);
 float fAct = uI[fIdx];
 vTint = uTint[fIdx];
 vTintK = clamp(aTipW * fAct * 0.85, 0.0, 1.0);
-vAlphaK = clamp(aOwnW * uA[fIdx], 0.0, 1.0);`);
+vAlphaK = clamp(aOwnW * uA[fIdx], 0.0, 1.0);
+// «Dita colorate»: tinta tenue del dito, dalla nocca (quasi niente) alla punta; il dito che suona più pieno
+vFC = uFC[fIdx];
+vBaseK = clamp(uTintAll * aOwnW * (0.3 + 0.7 * aTipW) * (1.0 + 1.1 * uA[fIdx]), 0.0, 0.85);`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform float uBase; uniform float uActiveOp; uniform float uRim; uniform vec3 uRimColor;
-varying float vTintK; varying float vAlphaK; varying vec3 vTint;`)
+varying float vTintK; varying float vAlphaK; varying vec3 vTint; varying float vBaseK; varying vec3 vFC;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+diffuseColor.rgb = mix(diffuseColor.rgb, vFC, vBaseK);
 diffuseColor.rgb = mix(diffuseColor.rgb, vTint, vTintK);
 diffuseColor.a *= mix(uBase, max(uBase, uActiveOp), vAlphaK);`)
       .replace('#include <opaque_fragment>', `float rimF = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.5);
@@ -630,6 +706,30 @@ function forearmMaterial(skin) {
       .replace('#include <opaque_fragment>', 'float rimF = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.5);\noutgoingLight += uRimColor * rimF * uRim;\n#include <opaque_fragment>');
   };
   return mat;
+}
+
+/**
+ * Libera geometrie, materiali e texture di una coppia di mani mai aggiunte alla scena (scena smontata mentre i
+ * modelli arrivavano): senza questo restano in memoria finché la pagina vive.
+ */
+export function disposeHands(hands) {
+  if (!hands) return;
+  const geos = new Set(), mats = new Set(), texs = new Set();
+  for (const h of [hands.left, hands.right]) {
+    if (!h || !h.root) continue;
+    if (h.charm) { h.charm.dispose(); h.charm = null; }
+    h.root.traverse((o) => {
+      if (o.geometry) geos.add(o.geometry);
+      const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+      for (const m of ms) { mats.add(m); for (const v of Object.values(m)) if (v && v.isTexture) texs.add(v); }
+    });
+    if (h._g1) geos.add(h._g1);
+    h.root.removeFromParent();
+    h.root.clear();
+  }
+  for (const g of geos) g.dispose();
+  for (const m of mats) m.dispose();
+  for (const t of texs) t.dispose();
 }
 
 export async function loadHands(base = 'assets/mani/') {

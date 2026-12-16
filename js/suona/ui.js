@@ -47,6 +47,12 @@
     hold: null,           // nota lunga tenuta adesso: { code, ev, j, t0, beats, bpm, timer, raf }
     holds: [],            // tenute del giro: { beats, ms, kept }
     longNotes: 0,         // note lunghe attaccate nel giro con la modalità pianista accesa
+    listenAt: 'brano',    // ascolto al tempo del brano o «al mio tempo»
+    tempoMode: 'segui',   // «Segue te» (il tempo segue chi suona) o «fisso» (percentuale scelta)
+    maestro: true,        // consigli del maestro a margine del leggio
+    tip: null,            // consiglio mostrato adesso sul leggio
+    lastTip: null,        // id dell'ultimo consiglio mostrato (mai lo stesso due volte di fila)
+    postureTurn: 0,
   };
   const F = S.follow;
 
@@ -61,9 +67,16 @@
     F.on = store.scroll;
     S.pianist = store.pianist;
     S.lyrics = store.lyrics;
+    S.tempoMode = store.tempoMode;
+    S.maestro = store.maestro;
+    S.listenAt = store.listenAt;
     const last = D.songById(store.lastSong);
     if (last && D.availability(last, S.layout).ok) S.song = last;
   }
+  // test: window.DD_TEMPO_FORCE = 'fisso' | 'segui' sceglie la modalità del tempo all'apertura
+  if (D.TEMPO_MODES.includes(window.DD_TEMPO_FORCE)) S.tempoMode = window.DD_TEMPO_FORCE;
+  if (D.LISTEN_AT.includes(window.DD_LISTEN_FORCE)) S.listenAt = window.DD_LISTEN_FORCE;
+  const following = () => S.tempoMode === 'segui';
   if (!D.availability(S.song, S.layout).ok) S.song = D.catalog().find((g) => D.availability(g, S.layout).ok) || S.song;
   /** Tempo di partenza del brano: quello scelto l'ultima volta per lui, altrimenti il consigliato. */
   const startPct = (g) => (!PROVA && store.tempo(g.id) !== null ? store.tempo(g.id) : D.recommendedPct(g));
@@ -272,7 +285,7 @@
   async function loadHandsModule() {
     if (!D.Hands3D) await import(new URL('js/mani3d/suona3d.js', document.baseURI).href);
     if (!H3.panel && D.buildHandsLookPanel) {
-      H3.panel = D.buildHandsLookPanel($('hp-look'), store.hands.look, (look) => { store.setHands({ look }); if (H3.inst) H3.inst.setLook(look); });
+      H3.panel = D.buildHandsLookPanel($('hp-look'), store.hands.look, (look) => { store.setHands({ look }); if (H3.inst) { H3.inst.setLook(look); queueLink(); } });
     }
   }
   /** Passa l'ascolto in corso alle mani nuove: stesso calendario, stesso orologio audio, nessuna interruzione. */
@@ -306,6 +319,7 @@
         document.body.dataset.hands = '3d';
         handOverPreview(inst);           // l'ascolto continua, ora con le mani 3D
         renderGuide();
+        setTimeout(queueLink, 400);      // l'inquadratura si assesta dopo il primo disegno
       } catch (e) {
         console.warn('Mani 3D non disponibili:', e);
         if (inst) inst.destroy();
@@ -402,12 +416,16 @@
         n.chars.forEach((c, k) => {
           const l = document.createElement('span');
           l.className = 'l' + (k === 0 ? ' attack' : '') + (c === ' ' ? ' sp' : '');
-          l.textContent = c === ' ' ? '␣' : c;
+          if (c === ' ') l.innerHTML = '<i class="spk"><i class="spk-bar"></i></i>'; else l.textContent = c;
           const lf = fingerAttr(c);
           if (lf) l.dataset.finger = lf;
           chEl.appendChild(l);
         });
-      } else chEl.textContent = n.ch === ' ' ? '␣' : n.ch;
+      } else if (n.ch === ' ') {
+        // Spazio: un tasto-spazio stilizzato, largo, nel colore del pollice, alto come le lettere
+        chEl.innerHTML = '<i class="spk"><i class="spk-bar"></i></i>';
+        chEl.setAttribute('aria-label', 'Spazio');
+      } else chEl.textContent = n.ch;
       if (D.isLongNote(n.beats - (n.rest || 0))) col.classList.add('longnote');
       const dur = document.createElement('i');
       dur.className = 'dur';
@@ -418,6 +436,8 @@
         const br = document.createElement('i');
         br.className = 'breath-mark';
         br.title = 'Respiro: nessun tasto, riporta le dita a casa';
+        // pausa: arco sopra una zona larga quanto il respiro, con il segno di pausa (croma) al centro
+        br.innerHTML = '<svg viewBox="0 0 20 32" aria-hidden="true"><circle cx="7.5" cy="9" r="3.6"/><path d="M7.5 12.6c3.4 0 6.4-1.4 8.6-4.4L8.6 29"/></svg>';
         col.appendChild(br);
       }
       frag.appendChild(col);
@@ -446,12 +466,14 @@
     sc.style.setProperty('--hit', S.geo.hit + 'px');
     // testo della canzone: una sillaba di più lettere chiede almeno lo spazio per scriverla
     const minW = S.tl.map((n) => (n.chars ? n.chars.length * step * 0.36 + step * 0.3 : 0));
-    const L = D.stripLayout(S.tl, step, D.shortestBeats(S.run.piece), minW);
+    // passo regolare nel gioco normale; distanze fedeli alla durata solo con la modalità pianista (più difficile)
+    const L = D.stripLayout(S.tl, step, D.shortestBeats(S.run.piece), minW, { uniform: !S.pianist });
+    $('score').classList.toggle('even', !S.pianist);
     S.xs = L.xs;
     S.xEnd = L.end;
     S.cols.forEach((c, j) => {
       c.style.left = S.xs[j] + 'px'; c.style.setProperty('--dw', L.bars[j].toFixed(1) + 'px');
-      if (S.tl[j].rest) c.style.setProperty('--bw', (L.gaps[j] - step * D.STRIP.PAD).toFixed(1) + 'px');
+      if (S.tl[j].rest && L.rests[j]) { c.style.setProperty('--rx', L.rests[j].x.toFixed(1) + 'px'); c.style.setProperty('--rw', L.rests[j].w.toFixed(1) + 'px'); }
     });
     // testo della canzone: la lettera che suona (larga o stretta) ha il centro sulla linea di battuta
     for (const c of S.cols) {
@@ -609,11 +631,12 @@
     document.querySelectorAll('.key.is-next').forEach((k) => k.classList.remove('is-next'));
     const ch = r && !r.done && !listening ? r.expected : null;
     const plan = ch !== null ? planFor(ch) : null;
-    if (!plan) { hands.suggest(null); if (!listening) placeCue(null); return; }
+    if (!plan) { hands.suggest(null); if (!listening) placeCue(null); queueLink(); return; }
     const step = S.dead && plan.length > 1 ? 1 : 0;
     for (const p of plan[step]) { const el = keyFor(p.id); if (el) el.classList.add('is-next'); }
     hands.suggest(plan[step], guideText(ch, plan, step));
     placeCue(curJ(), ch, 'next');
+    queueLink();
   }
 
   // ---------- Segno sotto la lettera e cerchio che si stringe ----------
@@ -883,6 +906,7 @@
   function renderModes(changed = null) {
     if (changed) modeFocus = changed;
     $('btn-pianist').setAttribute('aria-pressed', String(S.pianist));
+    $('btn-maestro').setAttribute('aria-pressed', String(S.maestro));
     const why = lyricsWhy(S.song);
     const lb = $('btn-lyrics');
     lb.setAttribute('aria-pressed', String(S.lyrics && !why));
@@ -905,7 +929,10 @@
   function setPianist(on) {
     S.pianist = !!on;
     store.setPianist(S.pianist);
+    // cambiata a giro iniziato: quel giro non vale per il traguardo del pianista
+    if (S.run && S.run.begun && !S.run.done) S.pianistMixed = true;
     if (!S.pianist) endHold('keyup');
+    if (S.run) { measure(); applyPos(F.pos, true); queueLink(); }
     renderModes('pianist');
     say(S.pianist ? `Modalità pianista accesa. ${PIANIST_NOTE}` : 'Modalità pianista spenta: ogni nota suona per la sua durata scritta.');
   }
@@ -922,6 +949,103 @@
   }
 
   function say(msg) { $('status').textContent = msg; }
+
+  // ---------- Consigli del maestro: una nota a margine sul leggio, mai un pop-up ----------
+  const MA = D.maestro;
+  /** Nessun giro mai fatto (in nessun brano) e nessuno in questa visita: la postura prima del primo brano. */
+  const firstEver = () => !S.history.length && !Object.keys(store.data.songs).length;
+  function showTip(tip) {
+    if (!tip || !S.maestro) return false;
+    if (tip.id === S.lastTip && S.tip && S.tip.id === tip.id) return false;
+    S.tip = tip;
+    S.tipRun = S.run;                    // giro in cui è comparso: dal giro dopo è «vecchio» e si può sostituire
+    S.lastTip = tip.id;
+    if (/^posture/.test(tip.id)) S.postureTurn++;
+    const box = $('maestro');
+    $('maestro-title').textContent = tip.title || '';
+    $('maestro-text').textContent = tip.text;
+    box.dataset.tip = tip.id;
+    box.title = tip.why && tip.why !== 'postura' ? `Perché: ${tip.why}` : '';
+    box.classList.remove('hidden');
+    if (!reducedMotion() && box.animate) box.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.16,1,.3,1)' });
+    S.fx.push({ type: 'maestro', id: tip.id });
+    return true;
+  }
+  function hideTip() { S.tip = null; S.tipRun = null; $('maestro').classList.add('hidden'); delete $('maestro').dataset.tip; }
+  /** Inizio giro: resta il consiglio del giro prima; senza, la postura se non hai ancora mai suonato. */
+  function maestroStart() {
+    if (!S.maestro) { hideTip(); return; }
+    if (S.tip) return;
+    showTip(MA.advise({ moment: 'start', firstEver: firstEver(), last: S.lastTip, turn: S.postureTurn }));
+  }
+  /**
+   * A fine frase (dati del giro finora) o in un respiro lungo (postura). Un consiglio comparso in questo giro resta
+   * finché lo chiudi o finisce il giro; quello rimasto dal giro prima si può sostituire. true = consiglio mostrato.
+   */
+  function maestroCheck(moment) {
+    if (!S.maestro || !S.run) return false;
+    if (S.tip && S.tipRun === S.run) return false;
+    if (moment === 'breath') {
+      // respiro lungo: a turno un consiglio di postura e una curiosità verificata (con la fonte)
+      S.breaths = (S.breaths || 0) + 1;
+      if (S.breaths % 2 === 0) return showTip(factTip());
+      return showTip(MA.advise({ moment, last: S.lastTip, turn: S.postureTurn }));
+    }
+    const t = MA.advise({ moment, run: S.run.summary({ bpm: S.bpm }), history: S.history, song: S.song, layout: S.layout, last: S.lastTip });
+    return t ? showTip(t) : false;
+  }
+  // ---------- Curiosità verificate (js/suona/facts.js) e campana della velocità ----------
+  const FX = D.facts;
+  S.factsSeen = [];
+  function nextFact() { const f = FX.pick(S.factsSeen); S.factsSeen.push(f.id); return f; }
+  function factTip() { const f = nextFact(); return { id: 'fact-' + f.id, title: 'Lo sapevi?', text: `${f.text} Fonte: ${FX.cite(f)}.`, why: 'curiosità', priority: 7 }; }
+  /**
+   * Riepilogo: dove sta la velocità media vera del giro (caratteri giusti / 5 al minuto, pause e ascolti esclusi)
+   * rispetto ai riferimenti dello studio, detto con onestà. Solo giri interi senza salti (avanti o indietro).
+   */
+  function renderBell(s) {
+    const box = $('res-bell');
+    const jumped = !!(s.jumps && (s.jumps.skipped || s.jumps.back));
+    const chars = Math.max(0, s.keystrokes - s.errors), secs = s.activeMs / 1000;
+    if (jumped || s.only !== null || secs < 5 || chars < 10) { box.classList.add('hidden'); return; }
+    const b = FX.bell((chars / 5) / (secs / 60), { chars, secs });
+    $('bell-text').textContent = b.text;
+    const W = 260, H = 74, base = 52, top = 8, maxW = 130;
+    const X = (w) => (Math.min(maxW, Math.max(0, w)) / maxW) * W;
+    const pts = FX.bellCurve(52, maxW).map((p) => `${X(p.x).toFixed(1)},${(base - p.y * (base - top)).toFixed(1)}`);
+    const mark = (w, label, cls = '') => `<line class="bm ${cls}" x1="${X(w)}" x2="${X(w)}" y1="${top - 2}" y2="${base}"/><text class="bl ${cls}" x="${X(w)}" y="${H - 6}">${label}</text>`;
+    const st = FX.STUDY;
+    $('bell-svg').innerHTML = `<polygon class="bf" points="0,${base} ${pts.join(' ')} ${W},${base}"/><polyline class="bc" points="${pts.join(' ')}"/>`
+      + `<line class="bx" x1="0" x2="${W}" y1="${base}" y2="${base}"/>`
+      + mark(st.p10, String(st.p10)) + mark(52, 'media 52') + mark(st.p90, String(st.p90))
+      + `<circle class="you" cx="${X(b.wpm)}" cy="${base}" r="5.5"/><text class="youl" x="${X(b.wpm)}" y="${top + 2}">tu ${b.wpm}</text>`;
+    $('bell-svg').setAttribute('aria-label', `Curva approssimata delle velocità dello studio: 10% più lento sotto ${st.p10}, media 52, 10% più veloce sopra ${st.p90} parole al minuto; tu ${b.wpm}.`);
+    box.dataset.zone = b.zone;
+    box.classList.remove('hidden');
+  }
+  /** Riepilogo, ogni due giri: una curiosità verificata con la fonte. */
+  function renderFact() {
+    const p = $('res-fact');
+    if (S.history.length % 2 === 0) { p.classList.add('hidden'); return; }
+    const f = nextFact();
+    p.textContent = '';
+    const b = document.createElement('strong');
+    b.textContent = 'Lo sapevi? ';
+    const src = document.createElement('span');
+    src.className = 'fact-src';
+    src.textContent = ` Fonte: ${FX.SOURCES[f.source].short}, «${FX.SOURCES[f.source].title}», doi:${FX.SOURCES[f.source].doi}.`;
+    p.append(b, document.createTextNode(f.text), src);
+    p.dataset.fact = f.id;
+    p.classList.remove('hidden');
+  }
+  function setMaestro(on) {
+    S.maestro = !!on;
+    store.setMaestro(S.maestro);
+    $('btn-maestro').setAttribute('aria-pressed', String(S.maestro));
+    if (!S.maestro) { hideTip(); $('res-maestro').classList.add('hidden'); }
+    else maestroStart();
+    say(S.maestro ? 'Consigli del maestro accesi: una nota a margine sul leggio, ogni tanto. Si chiude con la crocetta.' : 'Consigli del maestro spenti.');
+  }
   function nudge(j) {
     const c = S.cols[j];
     if (!c) return;
@@ -933,7 +1057,7 @@
   // ---------- Giro ----------
   function newRun({ texts = null, target = null, only = null } = {}) {
     endHold('reset');
-    S.holds = []; S.longNotes = 0;
+    S.holds = []; S.longNotes = 0; S.pianistMixed = false;
     stopPreview();
     if (piano) piano.silence();
     if (hands && hands.setPaused) hands.setPaused(false);
@@ -942,7 +1066,10 @@
     clearVirtual();
     // testo della canzone se acceso e possibile; il ripasso mirato torna sempre alle parole generate
     const lyrics = S.lyrics && !target && lyricsWhy(S.song) === '';
-    S.run = new D.SuonaRun({ song: S.song, texts: target ? texts : null, target, only, lyrics });
+    // «Segue te»: ogni giro parte dal tempo consigliato e poi segue chi suona; a tempo fisso la percentuale scelta
+    S.run = new D.SuonaRun({ song: S.song, texts: target ? texts : null, target, only, lyrics, follow: following() ? D.recommendedPct(S.song) : null });
+    S.bpm = S.run.follow ? S.run.follow.bpm : D.bpmForPct(S.song, S.pct);
+    S.liveTrend = 0;
     renderModes();
     F.anchor = null; F.due = false; delete cue.dataset.beat;
     S.intro2 = true;
@@ -962,6 +1089,7 @@
         ? `${where}Comincia da ${first}. Per tornare a tutto il brano scegli «Brano intero».`
         : `Appoggia le dita su A S D F e J K L ${lay().homeRow[9]}, i pollici sullo Spazio. Poi scrivi: la prima nota è ${first}.`);
     markPresets();                       // col testo della canzone cambiano le parole al minuto
+    maestroStart();
     focusCatcher();
   }
 
@@ -1021,6 +1149,7 @@
       if (res.phraseDone && r.only === null) say(`Frase ${r.phraseIndex} suonata. Ora la frase ${r.phraseIndex + 1}.`);
       return;
     }
+    if (r.follow) { const b = r.follow.bpm; S.liveTrend = Math.sign(b - S.bpm); S.bpm = b; renderLive(); }
     endHold('next');                     // la nota nuova chiude la tenuta della precedente (legato)
     const sb = D.soundBeats(n);          // con il respiro la nota suona meno della sua distanza dalla successiva
     const long = S.pianist && D.isLongNote(sb);
@@ -1033,6 +1162,9 @@
     else if (long) S.holds.push({ beats: sb, ms: 0, kept: false });
     if (res.done) { renderCursor(); finishAfterHold(); return; }
     renderCursor();
+    // fine frase: prima i dati del giro; se non c'è niente da dire e la frase finisce con un respiro lungo, la postura
+    const breath = sb < n.beats && n.beats - sb >= 1;
+    if (!(res.phraseDone && maestroCheck('phrase')) && breath) maestroCheck('breath');
     if (res.phraseDone && r.only === null) say(`Frase ${r.phraseIndex} suonata. Ora la frase ${r.phraseIndex + 1}.`);
     else if (S.intro2 || /^(Qui va|Sembra|Appoggia|Giro mirato|Si riparte|Frase|Comincia|Scorrimento|Tempo|Bloc|«|Tastiera|Resti)/.test($('status').textContent)) say('');
     if (S.caps && res.char !== res.char.toLowerCase()) say('Maiuscola giusta, ma con Bloc Maiusc: per abitudine usa Maiusc con il mignolo dell\'altra mano.');
@@ -1105,7 +1237,17 @@
   }
 
   // ---------- Ascolto: pianoforte, striscia e tastiera sullo stesso orologio audio ----------
-  const DEAD_LEAD = 0.22;   // il tasto morto si vede poco prima della lettera, che cade sulla nota
+  const DEAD_LEAD = 0.22;
+  /** Tempo dell'ascolto: quello vero del brano (100%, per riconoscerlo) o il tempo di gioco attuale («al mio tempo»). */
+  const listenBpm = () => (S.listenAt === 'mio' ? S.bpm : D.clampBpm(S.song.bpm, S.song));
+  function setListenAt(m) {
+    if (!D.LISTEN_AT.includes(m)) return;
+    S.listenAt = m;
+    store.setListenAt(m);
+    document.querySelectorAll('.listen-at [data-listen]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.listen === m)));
+    if (S.preview) startPreview();
+    else say(m === 'brano' ? 'L\'ascolto suona il brano al suo tempo vero. Il tempo di gioco non cambia.' : 'L\'ascolto suona al tuo tempo di gioco.');
+  }   // il tasto morto si vede poco prima della lettera, che cade sulla nota
   /** Ascolto dal punto da suonare o, con `from` (indice della striscia), dalla nota scelta trascinando. */
   async function startPreview({ from = null } = {}) {
     const r = S.run;
@@ -1119,12 +1261,13 @@
     S.pendingFrom = null;
     if (S.run !== r || r.paused) { renderSlider(); return; }
     const at = from !== null && S.tl[from] ? S.tl[from] : { phrase: r.phraseIndex, i: 0 };
-    const events = D.scheduleFrom(r.piece, S.bpm, r.only === null ? at.phrase : r.phraseIndex, from !== null ? at.i : 0, r.only === null);
+    const lb = listenBpm();
+    const events = D.scheduleFrom(r.piece, lb, r.only === null ? at.phrase : r.phraseIndex, from !== null ? at.i : 0, r.only === null);
     const base = S.tl.findIndex((n) => n.phrase === events[0].phrase && n.i === events[0].i);
     const plans = events.map((e) => planFor(e.ch));
     const lead0 = plans[0] && plans[0].length > 1 ? DEAD_LEAD : 0;
     const t0 = ctx ? ctx.currentTime + 0.12 + lead0 : 0;
-    const p = { events, plans, base, k: 0, dk: 0, timers: [], t0, bpm: S.bpm, startedAt: performance.now() + (0.12 + lead0) * 1000, whole: r.only === null };
+    const p = { events, plans, base, k: 0, dk: 0, timers: [], t0, bpm: lb, startedAt: performance.now() + (0.12 + lead0) * 1000, whole: r.only === null };
     S.preview = p;
     if (piano && piano.status === 'ready') piano.scheduleEvents(events, t0);
     // mani 3D: tutte le note in anticipo, così il dito arriva sul tasto quando la nota suona
@@ -1139,7 +1282,7 @@
     renderGuide();
     renderSlider();
     const what = from !== null ? `da ${where(from)}` : !p.whole ? `la frase ${r.phraseIndex + 1}` : r.phraseIndex === 0 ? 'il brano intero' : `il brano dalla frase ${r.phraseIndex + 1}`;
-    say(`Ascolta ${what} al ${effPct()}% (${S.bpm} battiti al minuto). Guarda i tasti che si accendono; trascina la striscia per ripartire da un altro punto.`);
+    say(`Ascolta ${what} ${S.listenAt === 'brano' ? `al tempo del brano (${lb} battiti al minuto)` : `al tuo tempo, ${effPct()}% (${lb} battiti al minuto)`}. Guarda i tasti che si accendono; trascina la striscia per ripartire da un altro punto.`);
     if (piano && piano.status !== 'ready') say('Pianoforte non disponibile: guarda i tasti, senza suono.');
     kick();
   }
@@ -1254,6 +1397,7 @@
   function adviceLabel(a, s) {
     if (a.kind === 'review') return `Giro mirato sulla «${a.letter}»`;
     if (a.kind === 'faster') return `Rifallo al ${a.pct}%`;
+    if (a.kind === 'goal') return `Rifallo: obiettivo ${a.goal}%`;
     if (a.kind === 'next') { const g = D.songById(a.song); return g ? `Prova «${g.title}»` : 'Rifallo'; }
     if (a.kind === 'whole') return 'Suona il brano intero';
     return s.only === null ? 'Rifallo' : `Rifai la frase ${s.only + 1}`;
@@ -1295,8 +1439,8 @@
         + (s.waits ? ` (${s.waits === 1 ? '1 attesa lunga esclusa' : `${s.waits} attese lunghe escluse`})` : '')],
       ['Lettera più difficile', s.worst ? `«${s.worst.ch}» (${s.worst.n})` : 'nessuna'],
     ];
-    // modalità pianista: tenute delle note lunghe, a parte (non tocca l'intonazione)
-    if (S.pianist && S.longNotes) items.push(['Note lunghe tenute', `${S.holds.filter((h) => h.kept).length} su ${S.longNotes}`]);
+    const fw = s.follow;
+    if (fw) items.splice(3, 0, ['Tempo (Segue te)', fw.measured ? `dal ${fw.startPct}% al ${fw.reachedPct}% del brano` : `${fw.startPct}% del brano, non misurato`]);
     const dl = $('res-metrics');
     dl.innerHTML = '';
     for (const [k, v] of items) {
@@ -1310,7 +1454,9 @@
     path.innerHTML = '';
     const measured = D.rhythmMeasurable(r);
     const eff = effPct();
-    const reached = measured ? Math.round((r.bpm / S.song.bpm) * 100) : eff;
+    // «Segue te»: il tempo raggiunto è quello a cui il tempo ti ha portato; a tempo fisso il ritmo misurato
+    const fMeasured = !!(fw && fw.measured);
+    const reached = fw ? (fMeasured ? fw.reachedPct : fw.startPct) : measured ? Math.round((r.bpm / S.song.bpm) * 100) : eff;
     const limit = limitNote();
     const rec = D.recommendedPct(S.song);
     // due etichette vicine si sovrapporrebbero: oltre il 70% il consigliato resta una tacca, il testo va in fondo
@@ -1325,11 +1471,18 @@
     } else path.append(
       bar(`1. Precisione: ${D.fmtPct(s.accuracy)}`, s.accuracy, [{ at: 95, label: '95%' }], 95,
         s.accuracy >= 95 ? 'Ci sei: dal 95% in su si può accelerare.' : `Serve almeno il 95% prima di accelerare${miss ? `: con ${miss === 1 ? '1 stonatura' : `${miss} stonature`} in meno ci saresti` : ''}.`),
-      bar(measured ? `2. Tempo raggiunto: ${reached}% del brano` : `2. Tempo scelto: ${reached}% del brano`, reached, marks, 100,
+      fw ? bar(fMeasured ? `2. Tempo raggiunto: ${reached}% del brano` : `2. Tempo: ${reached}% del brano`, reached, marks, 100,
+        fMeasured ? `Segue te: sei partito dal ${fw.startPct}% e sei arrivato al ${fw.reachedPct}%, ${fmtWpm(D.wpmAt(S.song, fw.reachedBpm, { lyrics: s.mode === 'testo' }))}.${s.accuracy < 95 ? ' Il record del tempo vale dal 95% di precisione.' : ''}`
+          : 'Segue te: troppe poche note di seguito per sapere a che tempo sei arrivato.')
+        : bar(measured ? `2. Tempo raggiunto: ${reached}% del brano` : `2. Tempo scelto: ${reached}% del brano`, reached, marks, 100,
         (measured ? `Circa ${r.bpm} di ${S.song.bpm} battiti al minuto (tempo scelto ${eff}%).` : `Tempo scelto ${eff}% (${S.bpm} battiti al minuto); il ritmo non si è potuto misurare.`) + (limit ? ` ${limit}` : '')),
     );
     $('res-compare').textContent = prev ? D.compareText(prev, s) : '';
-    renderRecord(store.record(s, today(), { pct: S.pct }));
+    renderRecord(store.record(s, today(), { pct: following() ? null : S.pct }));
+    renderPianist(s);
+    renderMaestroEnd(s);
+    renderBell(s);
+    renderFact();
     renderProgressCards();
     const sel = $('review-letter');
     sel.innerHTML = '';
@@ -1367,6 +1520,48 @@
       if (e.bestTempo !== null) best.push(`tempo ${e.bestTempo} al minuto`);
       box.textContent = `Migliori finora: ${best.join(', ')}. Giri completi di questo brano: ${e.runs}.${unsaved}`;
     }
+  }
+  /** Modalità pianista: traguardo a parte (note lunghe tenute, migliore, brano completato da pianista). */
+  function renderPianist(s) {
+    const box = $('res-pianist');
+    box.textContent = '';
+    if (!S.pianist) return;
+    const head = document.createElement('strong');
+    head.textContent = 'Pianista: ';
+    if (S.pianistMixed) {
+      box.append(head, document.createTextNode('modalità cambiata a giro iniziato, questo giro non conta per il traguardo. Conta un giro intero con la modalità accesa dall\'inizio.'));
+      box.classList.remove('reached');
+      return;
+    }
+    const tally = D.pianistTally(S.run.piece, S.holds, { first: S.run.first, last: S.run.last });
+    if (!tally) return;
+    const { kept, total } = tally;
+    const rec = store.recordPianist(s, { kept, total }, today());
+    const pct = D.pianistPct(kept, total);
+    let t = `note lunghe tenute ${kept} su ${total} (${pct}%)`;
+    if (rec) {
+      t += `, migliore ${rec.entry.best}%.`;
+      if (rec.reached) t += ` Traguardo raggiunto: «${S.song.title}» completato da pianista.`;
+      else if (rec.entry.done) t += ' Brano già completato da pianista.';
+      else t += ` Traguardo: ${D.PIANIST_GOAL}% delle note lunghe tenute.`;
+    } else t += '. Conta per il traguardo solo un giro intero, senza spostare la striscia.';
+    box.append(head, document.createTextNode(t));
+    box.classList.toggle('reached', !!(rec && rec.reached));
+  }
+  /** Fine giro: il consiglio del maestro anche nel riepilogo; resta poi sul leggio per il giro dopo. */
+  function renderMaestroEnd(s) {
+    const p = $('res-maestro');
+    p.classList.add('hidden');
+    if (!S.maestro) return;
+    const t = MA.advise({ moment: 'end', run: s, history: S.history.slice(0, -1), song: S.song, layout: S.layout, last: S.lastTip });
+    // scadenza: un consiglio rimasto dal giro prima ha avuto un giro intero; senza un consiglio nuovo sparisce
+    if (!t) { if (S.tip && S.tipRun !== S.run) hideTip(); return; }
+    showTip(t);
+    p.textContent = '';
+    const b = document.createElement('strong');
+    b.textContent = `Il maestro: ${t.title}. `;
+    p.append(b, document.createTextNode(t.text));
+    p.classList.remove('hidden');
   }
   function updateTargetLabel() { $('btn-target').textContent = `Giro mirato sulla «${S.pendingTarget}»`; }
   function show(id, on) { $(id).classList.toggle('hidden', !on); }
@@ -1435,6 +1630,7 @@
     if (!e.repeat) keyDown(e);
     wakeAudio();
     if (e.key === 'Escape' && dragCancel()) { e.preventDefault(); return; }   // Esc durante il trascinamento: annullato
+    if (e.key === 'Escape' && tipFor) { e.preventDefault(); tipHide(); return; }   // Esc chiude solo la spiegazione aperta
     if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && document.activeElement !== catcher && document.body.dataset.view !== 'catalog'
       && !(document.activeElement && document.activeElement.closest('button, a, input, select'))) {
       e.preventDefault();
@@ -1459,7 +1655,7 @@
 
   // ---------- Pulsanti ----------
   document.addEventListener('click', (e) => {
-    const b = e.target.closest('.controls button, .modes button, .scope button, #btn-mute, .kb-layout button');
+    const b = e.target.closest('.controls button, .tempo-row button, .scope button, #btn-mute, .kb-layout button');
     if (!b || e.detail === 0) return;
     const r = S.run;
     if (!r || r.done || r.paused || document.activeElement === $('pct')) return;
@@ -1491,13 +1687,43 @@
     $('tempo-read').title = limitNote();
     $('pct-down').disabled = S.bpm <= D.minBpm(S.song);
     $('pct-up').disabled = S.bpm >= D.BPM_MAX;
+    document.body.dataset.tmode = S.tempoMode;
+    document.querySelectorAll('.tempo-mode [data-tempo]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.tempo === S.tempoMode)));
+    renderLive();
+  }
+  /**
+   * Indicatore di «Segue te»: tempo attuale in percentuale del brano e parole al minuto, con una barretta che si muove
+   * (tacca al 100%, il traguardo) e una freccia quando il tempo sale o scende.
+   */
+  function renderLive() {
+    if (!following()) return;
+    const p = Math.round(D.pctOf(S.song, S.bpm));
+    $('tl-pct').textContent = `${p}%`;
+    $('tl-wpm').textContent = `${wpmNow()} parole/min`;
+    $('tl-fill').style.width = `${Math.min(100, (p / 150) * 100).toFixed(1)}%`;
+    const live = $('tempo-live');
+    live.dataset.trend = S.liveTrend > 0 ? 'up' : S.liveTrend < 0 ? 'down' : 'flat';
+    live.title = `Segue te: adesso ${p}% del brano, ${fmtWpm(wpmNow())}. Parte dal consigliato (${D.recommendedPct(S.song)}%) e segue la tua velocità; il traguardo è il 100%.`;
+    live.setAttribute('aria-label', `Tempo attuale ${p}% del brano, ${fmtWpm(wpmNow())}`);
+  }
+  /** Modalità del tempo: «Segue te» (predefinita) o «Tempo fisso». Il giro in corso ricomincia con la nuova. */
+  function setTempoMode(m) {
+    if (!D.TEMPO_MODES.includes(m) || m === S.tempoMode) { markPresets(); return; }
+    S.tempoMode = m;
+    store.setTempoMode(m);
+    const r = S.run;
+    if (r && !r.done) newRun({ texts: r.texts, target: r.target, only: r.only });
+    else { S.bpm = m === 'segui' ? D.bpmForPct(S.song, D.recommendedPct(S.song)) : D.bpmForPct(S.song, S.pct); markPresets(); }
+    say(m === 'segui'
+      ? `Segue te: si parte dal ${D.recommendedPct(S.song)}% e il tempo segue la tua velocità. All'inizio conta prendere le lettere giuste.`
+      : `Tempo fisso: ${tempoLine()}`);
   }
   /** Percentuale effettiva: quella chiesta, salvo quando il minimo del brano o i 200 battiti la cambiano. */
   // senza limiti è quella scelta (i battiti arrotondati non la spostano: 105% di 72 = 76 battiti resta 105%)
-  const effPct = () => Math.round(limited() ? D.pctOf(S.song, S.bpm) : S.pct);
+  const effPct = () => Math.round(following() || limited() ? D.pctOf(S.song, S.bpm) : S.pct);
   /** Il limite interviene solo se i battiti chiesti (arrotondati) non sono quelli applicati: niente falsi limiti. */
   const wantBpm = () => Math.round((S.song.bpm * S.pct) / 100);
-  const limited = () => wantBpm() !== S.bpm;
+  const limited = () => !following() && wantBpm() !== S.bpm;
   function limitNote() {
     if (!limited()) return '';
     return wantBpm() < S.bpm
@@ -1508,6 +1734,7 @@
   function tempoLine() {
     const rec = D.recommendedPct(S.song), eff = effPct();
     const goal = fmtWpm(D.wpmAt(S.song, S.song.bpm, { lyrics: !!(S.run && S.run.lyrics) }));
+    if (following()) return `Segue te: si parte dal ${rec}% (${fmtWpm(D.wpmAt(S.song, D.bpmForPct(S.song, rec), { lyrics: !!(S.run && S.run.lyrics) }))}) e il tempo segue la tua velocità. Il traguardo è il 100% (${goal}).`;
     if (eff === rec && rec < 100) return `Tempo consigliato per iniziare: ${rec}% · ${fmtWpm(wpmNow())}. Il traguardo è il 100% (${goal}).`;
     if (eff === 100) return `Tempo del brano: 100% · ${goal}.`;
     if (eff > 100) return `Tempo: ${eff}% del brano · ${fmtWpm(wpmNow())}, oltre il traguardo del 100% (${goal}).`;
@@ -1526,7 +1753,7 @@
       store.setTempo(S.song.id, p);
       renderProgressCards();
       if (F.anchor) { F.anchor = { ...F.anchor, fromBeat: F.pos, at: performance.now(), bpm: b }; kick(); }
-      if (S.preview) startPreview();
+      if (S.preview) { if (S.listenAt === 'mio') startPreview(); }
       else if (S.run && !S.run.done) say(`${tempoLine()}${limitNote() ? ' ' + limitNote() : ''}`);
     }
     if (focus) focusCatcher();
@@ -1546,6 +1773,10 @@
   $('pct').addEventListener('change', () => pctFromField({ focus: false }));
   $('pct').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pctFromField({ focus: true }); } });
   $('btn-scroll').addEventListener('click', () => setScroll(!F.on));
+  document.querySelectorAll('.tempo-mode [data-tempo]').forEach((b) => b.addEventListener('click', () => setTempoMode(b.dataset.tempo)));
+  $('btn-maestro').addEventListener('click', () => setMaestro(!S.maestro));
+  document.querySelectorAll('.listen-at [data-listen]').forEach((b) => b.addEventListener('click', () => setListenAt(b.dataset.listen)));
+  $('maestro-close').addEventListener('click', () => { hideTip(); focusCatcher(); });
   $('btn-pianist').addEventListener('click', () => setPianist(!S.pianist));
   $('btn-hands').addEventListener('click', () => openHandsPanel());
   $('hp-close').addEventListener('click', () => openHandsPanel(false));
@@ -1729,7 +1960,7 @@
     b.className = 'song';
     b.dataset.song = g.id;
     b.dataset.stage = D.genreOf(g).stage;
-    b.innerHTML = '<span class="s-top"><b class="s-title"></b></span><span class="s-who"></span><span class="s-meas"></span><span class="s-start"></span><span class="s-avail"></span><span class="s-progress"></span>';
+    b.innerHTML = '<span class="s-top"><b class="s-title"></b></span><span class="s-who"></span><span class="s-meas"></span><span class="s-start"></span><span class="s-avail"></span><span class="s-progress"></span><span class="s-pianist"></span>';
     b.querySelector('.s-top').prepend(genreSign(g, { label: false }));
     b.querySelector('.s-title').textContent = g.title;
     const notes = g.phrases.reduce((a, p) => a + p.notes.length, 0);
@@ -1807,7 +2038,7 @@
       b.classList.toggle('off', !!why);
       if (why) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
       const w = Math.round(D.wpmAt(g, g.bpm));
-      b.setAttribute('aria-label', `${g.title}, ${D.genreOf(g).label.toLowerCase()}. Tasti: livello ${g.level} di ${D.maxLevel()}. Velocità: ${w} parole al minuto al tempo del brano, si parte dal ${D.recommendedPct(g)}%. Allena: ${g.focus}${why ? '. Non disponibile: ' + why : ''}`);
+      b.setAttribute('aria-label', `${g.title}, ${D.genreOf(g).label.toLowerCase()}. Tasti: livello ${g.level} di ${D.maxLevel()}. Velocità: ${w} parole al minuto al tempo del brano, si parte dal ${D.recommendedPct(g)}%. Allena: ${g.focus}${store.pianistOf(g.id) && store.pianistOf(g.id).done ? '. Completato da pianista' : ''}${why ? '. Non disponibile: ' + why : ''}`);
     }
   }
   function progressText(id) {
@@ -1830,6 +2061,17 @@
       const base = (e && e.runs) || !hasLyricRuns ? progressText(b.dataset.song) : 'Note: non ancora suonato per intero';
       pr.textContent = base + (hasLyricRuns ? ` · Testo: ${progressText(b.dataset.song + '~testo')}` : '');
       pr.classList.toggle('done', !!((e && e.runs) || (lt && lt.runs)));
+      // traguardo pianista: a parte, con un segno quando il brano è completato da pianista
+      const pe = b.querySelector('.s-pianist');
+      const pn = store.pianistOf(b.dataset.song), pl = store.pianistOf(b.dataset.song + '~testo');
+      const best = [pn, pl].filter(Boolean).sort((x, y) => Number(y.done) - Number(x.done) || y.best - x.best)[0];
+      pe.textContent = '';
+      pe.classList.toggle('done', !!(best && best.done));
+      if (best) {
+        pe.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M8.5 5v14M15.5 5v14M12 5v14"/></svg>';
+        pe.append(document.createTextNode(best.done ? `Completato da pianista · ${best.kept} su ${best.total} note lunghe tenute`
+          : `Pianista: migliore ${best.best}% delle note lunghe (traguardo ${D.PIANIST_GOAL}%)`));
+      }
     }
     $('store-note').textContent = PROVA ? 'Versione di prova: i progressi non vengono salvati.'
       : !store.enabled ? 'Questo browser non permette di salvare: i progressi restano finché non chiudi la pagina.'
@@ -1880,6 +2122,7 @@
     if (!g) return;
     const why = D.availabilityText(g, S.layout);
     if (why) { say(`«${g.title}» non è disponibile: ${why}`); return; }
+    if (S.song !== g) hideTip();          // il consiglio era per l'altro brano
     S.song = g;
     S.pct = startPct(g);
     S.bpm = D.bpmForPct(g, S.pct);
@@ -2016,6 +2259,127 @@
   $('intro-skip').addEventListener('click', closeIntro);
   $('btn-guide').addEventListener('click', openIntro);
 
+  // ---------- Spiegazioni al passaggio e al fuoco (una frase per comando) ----------
+  // Il testo sta anche in un elemento nascosto collegato con aria-describedby: lo legge anche chi usa un lettore.
+  const TIP_TEXT = {
+    'btn-listen': 'Senti il brano e guarda quali tasti si accendono. Il tempo di gioco non cambia.',
+    'listen-brano': 'L\'ascolto suona il brano al suo tempo vero, così lo riconosci com\'è.',
+    'listen-mio': 'L\'ascolto suona al tempo a cui stai giocando adesso.',
+    'btn-scroll': 'Le note corrono verso la linea al tuo tempo; se sei in ritardo, ti aspettano.',
+    'btn-pianist': 'Più difficile e fedele allo spartito: le lettere stanno distanti quanto durano e le note lunghe si tengono premute.',
+    'btn-lyrics': 'Scrivi le parole vere della canzone: la prima lettera di ogni sillaba suona la nota.',
+    'btn-maestro': 'Ogni tanto una nota a margine del leggio con un consiglio su mani, dita e tempo.',
+    'btn-hands': 'Scegli come vedere le mani: in 3D o sulla tastiera piatta, e il loro aspetto.',
+    'tempo-segui': 'Il tempo parte dal consigliato e si adatta alla tua velocità: all\'inizio conta prendere le lettere giuste.',
+    'tempo-fisso': 'Scegli tu la percentuale del brano: il tempo resta quello per tutto il giro.',
+    'btn-pause': 'Ferma il giro; riprendi da dove eri con lo stesso pulsante o con Esc.',
+    'btn-restart': 'Ricomincia il giro dalla prima nota.',
+  };
+  const tipEl = document.createElement('div');
+  tipEl.className = 'tip hidden';
+  tipEl.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(tipEl);
+  let tipFor = null, tipTimer = 0;
+  function tipShow(el) {
+    clearTimeout(tipTimer);
+    tipFor = el;
+    tipEl.textContent = el.dataset.tip;
+    tipEl.classList.remove('hidden');
+    const r = el.getBoundingClientRect(), w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+    const left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+    // sotto o sopra il comando: la prima posizione che sta nello schermo e non copre altri comandi
+    const sides = [{ side: 'below', top: r.bottom + 8 }, { side: 'above', top: r.top - 8 - h }]
+      .filter((c) => c.top >= 0 && c.top + h <= innerHeight);
+    const box = (c) => ({ left, right: left + w, top: c.top, bottom: c.top + h });
+    const pick = sides.find((c) => !coversControl(box(c), el)) || sides[0] || { side: 'below', top: r.bottom + 8 };
+    tipEl.style.left = `${left + scrollX}px`;
+    tipEl.style.top = `${pick.top + scrollY}px`;
+    tipEl.dataset.side = pick.side;
+    // se copre comunque un comando, il puntatore la attraversa: il clic arriva al comando sotto
+    tipEl.dataset.passive = coversControl(box(pick), el) ? 'true' : 'false';
+    tipEl.style.setProperty('--ax', `${r.left + r.width / 2 - left}px`);
+  }
+  /** La spiegazione in quella posizione coprirebbe un comando visibile (diverso da quello che spiega)? */
+  function coversControl(b, own) {
+    for (const c of document.querySelectorAll('button, input:not([type="hidden"]):not(#catcher), select, a[href], [role="slider"], [tabindex]:not([tabindex="-1"])')) {
+      if (c === own || c.closest('.tip') || c.closest('[hidden], .hidden')) continue;
+      const q = c.getBoundingClientRect();
+      if (!q.width || !q.height) continue;
+      if (q.left < b.right && q.right > b.left && q.top < b.bottom && q.bottom > b.top) return true;
+    }
+    return false;
+  }
+  function tipHide(el = null) { clearTimeout(tipTimer); if (el && el !== tipFor) return; tipFor = null; tipEl.classList.add('hidden'); }
+  function setupTips() {
+    const targets = {
+      'btn-listen': $('btn-listen'), 'btn-scroll': $('btn-scroll'), 'btn-pianist': $('btn-pianist'), 'btn-lyrics': $('btn-lyrics'),
+      'btn-maestro': $('btn-maestro'), 'btn-hands': $('btn-hands'), 'btn-pause': $('btn-pause'), 'btn-restart': $('btn-restart'),
+      'listen-brano': document.querySelector('[data-listen="brano"]'), 'listen-mio': document.querySelector('[data-listen="mio"]'),
+      'tempo-segui': document.querySelector('[data-tempo="segui"]'), 'tempo-fisso': document.querySelector('[data-tempo="fisso"]'),
+    };
+    const hiddenBox = document.createElement('div');
+    hiddenBox.hidden = true;
+    document.body.appendChild(hiddenBox);
+    for (const [k, el] of Object.entries(targets)) {
+      if (!el) continue;
+      el.dataset.tip = TIP_TEXT[k];
+      const d = document.createElement('span');
+      d.id = 'tip-' + k;
+      d.textContent = TIP_TEXT[k];
+      hiddenBox.appendChild(d);
+      el.setAttribute('aria-describedby', [d.id, el.getAttribute('aria-describedby')].filter(Boolean).join(' '));
+      el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { clearTimeout(tipTimer); tipTimer = setTimeout(() => tipShow(el), 350); } });
+      // uscendo dal comando la spiegazione resta un attimo: si può passare sopra il testo per leggerlo (WCAG 1.4.13)
+      el.addEventListener('pointerleave', () => { clearTimeout(tipTimer); if (tipFor === el) tipTimer = setTimeout(() => tipHide(el), 300); else tipHide(el); });
+      el.addEventListener('focus', () => { if (el.matches(':focus-visible')) tipShow(el); });
+      el.addEventListener('blur', () => tipHide(el));
+      el.addEventListener('click', () => tipHide(el));
+    }
+    tipEl.addEventListener('pointerenter', () => clearTimeout(tipTimer));
+    tipEl.addEventListener('pointerleave', () => tipHide());
+    tipEl.addEventListener('pointerdown', () => tipHide());     // un clic sulla spiegazione la chiude, non resta d'intralcio
+    addEventListener('scroll', () => tipHide(), { passive: true });
+  }
+
+  // ---------- Segno che unisce la linea di battuta al tasto da premere ----------
+  /** Dal piede della linea di battuta (sotto il foglio) al tasto da premere, nel colore del dito. */
+  function updateLink() {
+    const svg = $('link'), path = $('link-path'), dot = $('link-dot');
+    const desk = $('desk');
+    const r = S.run;
+    const ch = r && !r.done && !S.preview ? r.expected : null;
+    const plan = ch !== null ? planFor(ch) : null;
+    let to = null;
+    if (plan && document.body.dataset.view !== 'catalog') {
+      const step = S.dead && plan.length > 1 ? 1 : 0;
+      const id = plan[step][0].id;
+      const d = desk.getBoundingClientRect();
+      if (H3.inst && hands === H3.inst) {
+        // tasto da premere sulla tastiera 3D (proiezione della scena); se le mani non lo espongono, l'ultimo gesto
+        let p = null;
+        try { const k = H3.inst.kb && H3.inst.kb.byId(id); p = k && H3.inst._project ? H3.inst._project(k) : null; } catch (e) { p = null; }
+        if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) p = H3.inst.dotPos();
+        if (p && (!Number.isFinite(p.x) || !Number.isFinite(p.y))) p = null;
+        const b = $('hands3d').getBoundingClientRect();
+        if (p && b.width) to = { x: b.left - d.left + p.x, y: b.top - d.top + p.y };
+      } else {
+        const el = keyFor(id);
+        const k = el && el.getBoundingClientRect();
+        if (k && k.width) to = { x: k.left - d.left + k.width / 2, y: k.top - d.top + 3 };
+      }
+      if (to) svg.dataset.finger = plan[step][0].finger;
+    }
+    if (!to) { svg.classList.remove('on'); return; }
+    const d = desk.getBoundingClientRect(), st = $('stand').getBoundingClientRect(), hl = document.querySelector('.hitline').getBoundingClientRect();
+    const from = { x: hl.left - d.left + hl.width / 2, y: st.bottom - d.top };
+    const my = (from.y + to.y) / 2;
+    path.setAttribute('d', `M${from.x.toFixed(1)} ${from.y.toFixed(1)} C${from.x.toFixed(1)} ${my.toFixed(1)} ${to.x.toFixed(1)} ${my.toFixed(1)} ${to.x.toFixed(1)} ${to.y.toFixed(1)}`);
+    dot.setAttribute('cx', to.x.toFixed(1)); dot.setAttribute('cy', to.y.toFixed(1));
+    svg.classList.add('on');
+  }
+  let linkRaf = 0;
+  const queueLink = () => { if (!linkRaf) linkRaf = requestAnimationFrame(() => { linkRaf = 0; updateLink(); }); };
+
   // ---------- Avvio ----------
   buildCatalog();
   renderCredits();
@@ -2037,8 +2401,12 @@
     };
     if (mq.addEventListener) mq.addEventListener('change', onMotion);
   }
+  setupTips();
+  document.querySelectorAll('.listen-at [data-listen]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.listen === S.listenAt)));
+  $('btn-maestro').setAttribute('aria-pressed', String(S.maestro));
   renderSongHead();
   newRun();
+  if (window.ResizeObserver) new ResizeObserver(queueLink).observe($('desk'));
   if (window.ResizeObserver) new ResizeObserver(() => { if (!S.run) return; const w = $('score').clientWidth; if (w && w !== S.geo.w) { measure(); applyPos(F.pos, true); } }).observe($('score'));
   if (!store.guideSeen) openIntro();
 

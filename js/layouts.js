@@ -117,7 +117,59 @@
     return set;
   }
 
-  const api = { LAYOUTS, FINGER_NAMES, findKey, keystrokesFor, shiftFingerFor, producibleChars };
+  // ---------- Aggiunte per le scorciatoie (non cambiano LAYOUTS né le funzioni sopra) ----------
+  // Codice fisico (KeyboardEvent.code) di ogni posizione delle file di LAYOUTS, per layout.
+  const L = (s) => s.split(' ').map((c) => (c.length === 1 ? 'Key' + c : c));
+  const D10 = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'];
+  const ROW_CODES = {
+    it: [
+      ['Backquote', ...D10, 'Minus', 'Equal', 'Backspace'],
+      ['Tab', ...L('Q W E R T Y U I O P'), 'BracketLeft', 'BracketRight', 'Enter'],
+      ['CapsLock', ...L('A S D F G H J K L'), 'Semicolon', 'Quote', 'Backslash'],
+      ['ShiftLeft', 'IntlBackslash', ...L('Z X C V B N M'), 'Comma', 'Period', 'Slash', 'ShiftRight'],
+      ['ControlLeft', 'AltLeft', 'Space', 'AltRight', 'ControlRight'],
+    ],
+    us: [
+      ['Backquote', ...D10, 'Minus', 'Equal', 'Backspace'],
+      ['Tab', ...L('Q W E R T Y U I O P'), 'BracketLeft', 'BracketRight', 'Backslash'],
+      ['CapsLock', ...L('A S D F G H J K L'), 'Semicolon', 'Quote', 'Enter'],
+      ['ShiftLeft', ...L('Z X C V B N M'), 'Comma', 'Period', 'Slash', 'ShiftRight'],
+      ['ControlLeft', 'AltLeft', 'Space', 'AltRight', 'ControlRight'],
+    ],
+  };
+  /** Codice fisico del tasto in riga r, colonna c del layout (null se fuori). */
+  function codeAt(layout, r, c) {
+    const rows = ROW_CODES[layout.id] || ROW_CODES.it;
+    return (rows[r] && rows[r][c]) || null;
+  }
+  const fk = (code, label, f, w = 1) => ({ code, label, f, w });
+  /**
+   * Tasti che le file di LAYOUTS non hanno: fila delle funzioni, blocco di navigazione, frecce e la fila in basso
+   * completa per PC (Windows/Linux) e Mac. Ogni tasto: { code, label, f (dito), w (larghezza) }.
+   */
+  const EXTRA_KEYS = {
+    fn: [fk('Escape', 'Esc', 'lp'), fk('F1', 'F1', 'lp'), fk('F2', 'F2', 'lr'), fk('F3', 'F3', 'lm'), fk('F4', 'F4', 'li'),
+      fk('F5', 'F5', 'li'), fk('F6', 'F6', 'ri'), fk('F7', 'F7', 'ri'), fk('F8', 'F8', 'rm'), fk('F9', 'F9', 'rr'),
+      fk('F10', 'F10', 'rp'), fk('F11', 'F11', 'rp'), fk('F12', 'F12', 'rp')],
+    nav: [[fk('Insert', 'Ins', 'ri'), fk('Home', 'Home', 'rm'), fk('PageUp', 'Pag ↑', 'rr')],
+      [fk('Delete', 'Canc', 'ri'), fk('End', 'Fine', 'rm'), fk('PageDown', 'Pag ↓', 'rr')]],
+    arrows: [[null, fk('ArrowUp', '↑', 'rm'), null], [fk('ArrowLeft', '←', 'ri'), fk('ArrowDown', '↓', 'rm'), fk('ArrowRight', '→', 'rr')]],
+    bottom: {
+      pc: [fk('ControlLeft', 'Ctrl', 'lp', 1.25), fk('MetaLeft', 'Win', 'th', 1.25), fk('AltLeft', 'Alt', 'th', 1.25),
+        fk('Space', '', 'th', 6.25), fk('AltRight', 'AltGr', 'th', 1.25), fk('MetaRight', 'Win', 'th', 1.25),
+        fk('ContextMenu', '☰', 'rp', 1.25), fk('ControlRight', 'Ctrl', 'rp', 1.25)],
+      mac: [fk('Fn', 'fn', 'lp', 1.1), fk('ControlLeft', 'control', 'lp', 1.25), fk('AltLeft', 'option', 'lr', 1.25),
+        fk('MetaLeft', 'cmd', 'th', 1.5), fk('Space', '', 'th', 6), fk('MetaRight', 'cmd', 'th', 1.5),
+        fk('AltRight', 'option', 'rr', 1.25), fk('ControlRight', 'control', 'rp', 1.15)],
+    },
+  };
+  /** Nomi dei modificatori per piattaforma ('pc' | 'mac'), come li scrive l'interfaccia. */
+  const MOD_LABELS = {
+    pc: { Control: 'Ctrl', Alt: 'Alt', Shift: 'Maiusc', Meta: 'Win' },
+    mac: { Control: 'control', Alt: 'option', Shift: 'maiusc', Meta: 'cmd' },
+  };
+
+  const api = { LAYOUTS, FINGER_NAMES, findKey, keystrokesFor, shiftFingerFor, producibleChars, ROW_CODES, codeAt, EXTRA_KEYS, MOD_LABELS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DD = root.DD || {};
   Object.assign(root.DD, api);

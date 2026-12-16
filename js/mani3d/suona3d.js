@@ -9,11 +9,12 @@
  *  - previewStart({ events, plans, clock, deadLead }) / clearDemo(): ascolto, le mani suonano da sole a tempo con il
  *    pianoforte (orologio audio); demo() allora registra solo il gesto.
  *  - clearFx(): pausa, nuovo giro o cambio brano: niente residui, dita a casa.
+ *  - setCharm('cornetto' | null | 'auto'): portafortuna: anellino con cornetto sul mignolo destro (auto = con il palco «popolare»).
  * Una pressione è { id, finger }: id = carattere base del tasto o 'shiftL'/'shiftR'; finger come in js/layouts.js.
  */
 import * as THREE from 'three';
 import { Keyboard, FINGER_COLORS, TRAVEL, CAP_H } from './keyboard.js';
-import { loadHands, FINGER_OF } from './hands.js';
+import { loadHands, disposeHands, FINGER_OF } from './hands.js';
 import { Motion, Track, HOVER } from './choreo.js';
 import {
   CAMERAS, CAMERA_IDS, SKINS, SKIN_IDS, STYLES, STYLE_IDS, NAIL_MODES, NAIL_PRESETS, OPACITY_MIN, ACTIVE_OPACITY,
@@ -132,8 +133,10 @@ export class Hands3D {
     desk.rotation.x = -Math.PI / 2; desk.position.y = -0.012; desk.receiveShadow = true;
     scene.add(desk);
 
-    this.hands = await loadHands(this.base);
-    if (this.destroyed) throw new Error('mani 3D smontate durante il caricamento');
+    const hands = await loadHands(this.base);
+    // smontata mentre arrivavano i modelli: le mani non entrano mai nella scena, si liberano subito
+    if (this.destroyed) { disposeHands(hands); throw new Error('mani 3D smontate durante il caricamento'); }
+    this.hands = hands;
     scene.add(this.hands.left.root, this.hands.right.root);
     this._setupLayout(this.layoutId);
     this.applyStage();
@@ -482,7 +485,24 @@ export class Hands3D {
     this.keyLight.color.set(st.key);
     this.rim.color.set(st.rim);
     this.hemi.color.set(st.sky);
+    this._applyCharm();
   }
+
+  /**
+   * Portafortuna (anellino con cornetto sul mignolo destro): 'cornetto', null (niente) o 'auto' (predefinito: il cornetto compare con il palco
+   * «popolare», cioè con i brani di musica popolare italiana; ui.js imposta già body[data-stage] al cambio brano).
+   */
+  setCharm(kind = 'auto') {
+    this.charmPref = kind === 'cornetto' || kind === null ? kind : 'auto';
+    this._applyCharm();
+  }
+  _applyCharm() {
+    if (!this.hands) return;
+    const pref = this.charmPref === undefined ? 'auto' : this.charmPref;
+    this.hands.right.setCharm(pref === 'auto' ? (this.stage === 'popolare' ? 'cornetto' : null) : pref);
+  }
+  /** Test: portafortuna montato adesso ('cornetto' o null). */
+  charm() { return this.hands && this.hands.right.charm ? this.hands.right.charm.kind : null; }
 
   _resize() {
     if (!this.renderer) return;
@@ -612,7 +632,7 @@ export class Hands3D {
     const v = this.look;
     const skin = SKINS[v.skin] || SKINS.t3;
     const st = styleOf(v);
-    const look = { skin, opacity: v.opacity, nail: v.nail, rimBoost: st.rimBoost, activeOpacity: ACTIVE_OPACITY, build: v.build || 0, hair: v.hair };
+    const look = { skin, opacity: v.opacity, nail: v.nail, rimBoost: st.rimBoost, fingerTint: st.fingerTint, activeOpacity: ACTIVE_OPACITY, build: v.build || 0, hair: v.hair };
     const fc = (side) => Object.fromEntries(['thumb', 'index', 'middle', 'ring', 'pinky'].map((mf) => [mf,
       FINGER_COLORS[mf === 'thumb' ? 'th' : side + { index: 'i', middle: 'm', ring: 'r', pinky: 'p' }[mf]]]));
     this.hands.left.setLook({ ...look, fingerColors: fc('l') });
@@ -623,7 +643,9 @@ export class Hands3D {
   _frame() {
     if (this.destroyed || !this.renderer) return;
     const pnow = performance.now();
-    const visible = !document.hidden && this.box.offsetParent !== null && this.box.clientWidth > 0;
+    // coperta dall'animazione «Guarda come si fa» (body[data-howto]): niente disegno e niente misura dei fotogrammi,
+    // altrimenti il costo della dimostrazione farebbe sembrare lento il computer e smonterebbe le mani 3D
+    const visible = !document.hidden && !document.body.dataset.howto && this.box.offsetParent !== null && this.box.clientWidth > 0;
     if (!visible) { this._lastFrame = pnow; this._win = { t0: pnow, n: 0, slow: this._win.slow }; return; }
     this._applyLook();
     this._animate(this._now());

@@ -281,7 +281,7 @@ const camOpts = await page.$$eval('#v0-cam option', (o) => o.map((x) => x.textCo
 const styleOpts = await page.$$eval('#v0-style option', (o) => o.map((x) => [x.value, x.textContent]));
 check(['Davanti', 'Dall’alto', 'Più alta', 'Più bassa e vicina'].every((c) => camOpts.includes(c)) && !camOpts.includes('Davanti, mani in basso'),
   `inquadrature: ${camOpts.join(' · ')}`);
-check(styleOpts.map((x) => x[0]).join(',') === 'sagoma,piene,lettere', `stili: ${styleOpts.map((x) => x[1]).join(' · ')}`);
+check(styleOpts.map((x) => x[0]).join(',') === 'sagoma,piene,lettere,colorate', `stili: ${styleOpts.map((x) => x[1]).join(' · ')}`);
 for (const [sid, label] of styleOpts) {
   await page.selectOption('#v0-style', sid);
   await frame();

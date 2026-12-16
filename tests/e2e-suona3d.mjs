@@ -272,6 +272,20 @@ console.log('Pannello Mani: aspetto e tastiera piatta');
   const look = await H(page, (k) => JSON.parse(localStorage.getItem(k)).hands.look, KEY);
   check(look.style === 'piene' && look.skin === 't5' && look.hair.amount === 0.5 && look.opacity === 0.6, `aspetto salvato: ${JSON.stringify(look)}`);
   check(await H(page, () => DDSuonaApp.hands3d.look.skin) === 't5', 'la scena cambia subito');
+  // inquadratura cambiata a nota ferma: il segno dalla linea di battuta arriva ancora sul tasto da premere
+  const gapFn = () => {
+    const h = DDSuonaApp.hands3d, r = DDSuonaApp.state.run, p = h._project(h.kb.byId(DDSuonaApp.planFor(r.expected)[0][0].id));
+    const d = document.getElementById('desk').getBoundingClientRect(), b = document.getElementById('hands3d').getBoundingClientRect(), c = document.getElementById('link-dot');
+    return Math.hypot(+c.getAttribute('cx') - (b.left - d.left + p.x), +c.getAttribute('cy') - (b.top - d.top + p.y));
+  };
+  // il ridisegno arriva al fotogramma dopo: con la grafica software e la macchina carica può volerci qualche secondo
+  const linkGap = async () => { try { await page.waitForFunction(`(${gapFn.toString()})() < 2`, null, { timeout: 15000 }); } catch { /* si misura sotto */ } return H(page, gapFn); };
+  const cams = await page.$$eval('#hp-look [data-k="cam"] option', (o) => o.map((x) => x.value));
+  const cur = await page.$eval('#hp-look [data-k="cam"]', (s) => s.value);
+  await page.selectOption('#hp-look [data-k="cam"]', cams.find((c) => c !== cur));
+  const gap = await linkGap();
+  check(gap < 2, `cambiata l'inquadratura, il segno resta sul tasto (scarto ${gap.toFixed(1)} px)`);
+  await page.selectOption('#hp-look [data-k="cam"]', cur);
   await page.click('[data-hview="2d"]');
   const flat = await H(page, () => ({ hands: document.body.dataset.hands, kb: getComputedStyle(document.getElementById('kb-wrap')).display, three: !!DDSuonaApp.hands3d, on: JSON.parse(localStorage.getItem('dieciDita.suona.v2')).hands.on }));
   check(flat.hands === '2d' && flat.kb !== 'none' && !flat.three && flat.on === false, 'Tastiera piatta: torna la tastiera disegnata, scelta ricordata');
@@ -364,10 +378,17 @@ console.log('Review: ascolto che non si interrompe, caricamenti falliti, memoria
   const pz = await H(page, () => { const now = performance.now() / 1000, h = DDSuonaApp.hands3d; return ['lp', 'lr', 'lm', 'li', 'ri', 'rm', 'rr', 'rp', 'lt', 'rt'].flatMap((f) => h.contacts(f).filter((c) => c.t > now)).length; });
   check(pz === 0, `Avanti in pausa: nessuna pressione in calendario (${pz})`);
   await page.keyboard.press('Escape');
+  // istante del clic misurato nella pagina (non dopo: con la macchina carica la nuova nota può essere già suonata);
+  // i contatti dopo il clic devono essere solo della nota nuova, anche se la vecchia era ancora in arrivo
+  // dimostrazione della nota vecchia appena programmata (contatto fra circa 0,3 s): il cambio di frase la deve annullare
+  // (clearFx). L'instabilità di prima era del test: contava anche i contatti già avvenuti nei 50 ms prima della lettura,
+  // e la dimostrazione della ripresa (Esc) poteva toccare il tasto proprio a ridosso del clic.
+  await H(page, () => { const h = DDSuonaApp.hands3d; h.lastDemo = { sig: '', t: -1 }; h.suggest(DDSuonaApp.planFor(DDSuonaApp.state.run.expected)[0], ''); });
+  await H(page, () => document.addEventListener('click', () => { window.__tClick = performance.now() / 1000; }, { capture: true, once: true }));
   await page.click('#phrases li:nth-child(2) button');
   const ph = await H(page, () => {
-    const now = performance.now() / 1000, h = DDSuonaApp.hands3d, exp = DDSuonaApp.state.run.expected;
-    const fut = ['lp', 'lr', 'lm', 'li', 'ri', 'rm', 'rr', 'rp', 'lt', 'rt'].flatMap((f) => h.contacts(f).filter((c) => c.t > now - 0.05).map((c) => c.id));
+    const h = DDSuonaApp.hands3d, exp = DDSuonaApp.state.run.expected;
+    const fut = ['lp', 'lr', 'lm', 'li', 'ri', 'rm', 'rr', 'rp', 'lt', 'rt'].flatMap((f) => h.contacts(f).filter((c) => c.t > window.__tClick).map((c) => c.id));
     return { exp, fut };
   });
   check(ph.fut.length >= 1 && ph.fut.every((id) => id === ph.exp), `Avanti al cambio di frase: si mostra solo la nuova nota «${ph.exp}» (${ph.fut})`);
@@ -460,7 +481,8 @@ console.log('Review: ascolto che non si interrompe, caricamenti falliti, memoria
   const { page, ctx, requests } = await open({ force: '', seed: { v: 2, guide: true, hands: { on: false } } });
   await page.click('#btn-hands');
   await page.waitForTimeout(800);
-  const heavy = requests.filter((u) => /vendor\/three|js\/mani3d|assets\/mani/.test(u));
+  // l'animazione «Guarda come si fa» carica sempre il suo controllo leggero (intro.js, intro-script.js): non è la 3D
+  const heavy = requests.filter((u) => /vendor\/three|js\/mani3d\/(?!intro\.js|intro-script\.js)|assets\/mani/.test(u));
   check(heavy.length === 0 && await H(page, () => !DDSuonaApp.hands3d), `tastiera piatta salvata: pannello aperto, niente download della 3D (${heavy.length})`);
   check(/con le mani 3D accese/.test(await page.textContent('#hp-look-note')), 'il pannello dice che l\'aspetto si sceglie con le mani 3D accese');
   await ctx.close();

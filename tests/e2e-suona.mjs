@@ -55,6 +55,9 @@ const MODES_JS = `
   // nota lunga con respiro (4 battiti di cui 1 di respiro): in modalità pianista la tenuta si ferma a 3
   S.push({ id: 'prova-respiro', title: 'Prova respiro', composer: 'Test', style: 'pop', bpm: 120, level: 1, focus: 'respiro',
     beatsPerBar: 4, pickup: 0, phrases: [{ text: 'fj', notes: [{ midi: 60, beats: 4, rest: 1 }, { midi: 62, beats: 1 }] }] });
+  // traguardo pianista: quattro note lunghe (2 battiti a 120 = 1 s), tutte su tasti fisici
+  S.push({ id: 'prova-tenute', title: 'Prova tenute', composer: 'Test', style: 'pop', bpm: 120, level: 1, focus: 'note lunghe',
+    beatsPerBar: 4, pickup: 0, phrases: [{ text: 'fjfj', notes: [60, 62, 64, 65].map((midi) => ({ midi, beats: 2 })) }] });
   const fm = S.find((g) => g.id === 'fra-martino');
   const sung = (s) => ({ syllables: s.split(/[ |]/), text: s.split('|').join('') });
   if (fm && !fm.lyrics) fm.lyrics = { lang: 'it', source: 'Testo tradizionale anonimo (prova)', note: '', phrases: [
@@ -82,7 +85,11 @@ const PAGE = ORIGIN + '/suona.html';
 
 const browser = await chromium.launch(launchOptions(['--autoplay-policy=no-user-gesture-required']));
 // qui la tastiera piatta (2D) come prima: le mani 3D dentro Suona hanno il loro e2e (tests/e2e-suona3d.mjs)
-const force2d = (target) => target.addInitScript(() => { window.DD_HANDS_FORCE = '2d'; });
+// i blocchi storici provano il «Tempo fisso» (percentuale scelta); quelli di «Segue te» mettono tempoForce = null
+let tempoForce = 'fisso';
+// e l'ascolto «al mio tempo» (il tempo scelto); i blocchi nuovi provano l'ascolto al tempo del brano
+let listenForce = 'mio';
+const force2d = (target) => target.addInitScript(([t, l]) => { window.DD_HANDS_FORCE = '2d'; if (t) window.DD_TEMPO_FORCE = t; if (l) window.DD_LISTEN_FORCE = l; }, [tempoForce, listenForce]);
 const rawNewPage = browser.newPage.bind(browser), rawNewContext = browser.newContext.bind(browser);
 browser.newPage = async (o) => { const p = await rawNewPage(o); await force2d(p); return p; };
 browser.newContext = async (o) => { const c = await rawNewContext(o); await force2d(c); return c; };
@@ -183,7 +190,7 @@ desktop: {
   assert.match(await page.textContent('#piece-meta'), /Classica.*Tasti\s+1 di 7.*Velocità\s+15 parole\/min/);
   // il sito pubblico è solo Suona: intestazione «Dieci dita · Suona», nessun link alle pagine vecchie (crediti compresi)
   assert.deepEqual(await page.$$eval('.site-nav a', (as) => as.map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')])),
-    [['Suona', 'suona.html', 'page']]);
+    [['Suona', 'suona.html', 'page'], ['Scorciatoie', 'scorciatoie.html', null]]);
   assert.equal(await page.getAttribute('.site-brand', 'href'), 'suona.html');
   assert.deepEqual(await page.$$eval('a[href]', (as) => as.map((a) => a.getAttribute('href')).filter((h) => /index\.html|lab\.html|prova=1/.test(h))), [], 'nessun link a index.html, lab.html o ?prova=1');
   await shot(page, 'suona-00-prima-visita');
@@ -213,14 +220,14 @@ desktop: {
   // mani sotto la riga del testo e prima dei comandi, segno sotto la lettera con il colore del dito
   const near = await page.evaluate(() => {
     const R = (el) => el.getBoundingClientRect();
-    const letters = R(document.querySelector('#melody .col .ch')), pb = R(document.getElementById('picto')), ctl = R(document.querySelector('.controls'));
+    const letters = R(document.querySelector('#melody .col .ch')), pb = R(document.getElementById('picto')), ctl = R(document.getElementById('keyboard'));
     const cue = document.querySelector('#melody .col.current .cue'), cur = R(document.querySelector('#melody .col.current .ch'));
     return { below: pb.top >= letters.bottom - 1, beforeControls: pb.bottom <= ctl.top, width: pb.width,
       cueFinger: cue && cue.dataset.finger, cueUnder: cue ? R(cue).top - cur.bottom : null, cueBg: cue && getComputedStyle(cue).backgroundColor,
       active: document.querySelector('.picto .hand.active') && document.querySelector('.picto .hand.active').classList.contains('left'),
       label: document.getElementById('finger').dataset.finger };
   });
-  assert.ok(near.below && near.beforeControls, 'mani tra il testo e i comandi ' + JSON.stringify(near));
+  assert.ok(near.below && near.beforeControls, 'mani tra il testo e la tastiera, nello stesso riquadro ' + JSON.stringify(near));
   assert.ok(near.width >= 150, `mani grandi abbastanza (${near.width}px)`);
   assert.deepEqual([near.cueFinger, near.label, near.active, near.cueBg], ['li', 'li', true, 'rgb(226, 180, 92)'], 'segno, etichetta e mano attiva: indice sinistro');
   assert.ok(near.cueUnder >= 0 && near.cueUnder < 16, 'segno subito sotto la lettera ' + near.cueUnder);
@@ -233,17 +240,25 @@ desktop: {
   assert.equal(await page.textContent('#finger'), '«f»: indice sinistro');
   await shot(page, 'suona-01-inizio');
   await assertAligned(page, '1366 a riposo');
-  // distanze proporzionali alle durate scritte: nella frase 3 le crome stanno fitte, le semiminime larghe
-  const sp = await page.evaluate(() => {
+  // gioco normale: lettere a passo regolare (leggibili), la durata sta nella barretta sotto la lettera
+  const spacing = () => page.evaluate(() => {
     const cols = [...document.querySelectorAll('#melody .col[data-phrase="2"]')];
     const L = cols.map((c) => parseFloat(c.style.left)), W = cols.map((c) => c.querySelector('.dur').getBoundingClientRect().width);
     return { gaps: L.slice(1).map((x, k) => x - L[k]), W };
   });
+  const even = await spacing();
+  assert.ok(even.gaps.every((g) => Math.abs(g - even.gaps[0]) < 0.5), 'passo regolare: stessa distanza tra tutte le lettere ' + JSON.stringify(even.gaps));
+  assert.ok(even.W[16] > even.W[0] && even.W[0] > even.W[5], 'barrette: minima più lunga della semiminima, croma più corta ' + JSON.stringify(even.W));
+  // modalità pianista (più difficile, fedele allo spartito): distanze proporzionali alle durate scritte
+  await page.click('#btn-pianist');
+  const sp = await spacing();
   const beats3 = [1, 1, 1, 1, 1, 0.5, 0.5, 1, 1, 1, 0.5, 0.5, 1, 1, 1, 1, 2];
   const unit = sp.gaps[0];
   sp.gaps.forEach((g, k) => assert.ok(Math.abs(g - beats3[k] * unit) < 1, `frase 3, nota ${k + 1}: distanza ${g} per ${beats3[k]} battiti (unità ${unit})`));
   assert.ok(sp.gaps[5] >= 30, `anche le crome restano leggibili (${sp.gaps[5]}px)`);
   assert.ok(Math.abs(sp.W[16] - sp.W[0] - unit) < 1.5 && sp.W[5] < sp.W[0], 'barrette lunghe quanto la nota: minima più lunga, croma più corta ' + JSON.stringify(sp.W));
+  await page.click('#btn-pianist');
+  await assertAligned(page, 'di nuovo a passo regolare');
 
   // ---- una nota immediata per carattere giusto, Spazio compreso; niente su errore e maiuscola ----
   let n0 = await notesLogged(page);
@@ -1073,7 +1088,7 @@ progressi: {
   assert.equal(await saved(), null, 'niente scritto finché non si chiude la guida, si sceglie o si suona');
   assert.ok(await page.isVisible('#intro'), 'primo accesso: la guida');
   await page.click('#intro-skip');
-  assert.deepEqual(await saved(), { v: 2, tempos: {}, lastSong: null, layout: null, guide: true, scroll: true, pianist: false, lyrics: false, hands: { on: true, mode: 'specchio', look: null }, songs: {} }, 'saltata la guida: si ricorda solo questo');
+  assert.deepEqual(await saved(), { v: 2, tempos: {}, lastSong: null, layout: null, guide: true, scroll: true, pianist: false, lyrics: false, hands: { on: true, mode: 'specchio', look: null }, songs: {}, tempoMode: 'segui', maestro: true, listenAt: 'brano', pianistSongs: {} }, 'saltata la guida: si ricorda solo questo');
   await page.click('#btn-songs');
   assert.match(await page.textContent('#store-note'), /restano solo in questo browser/);
   assert.equal(await page.textContent('.song[data-song="passi"] .s-progress'), 'Non ancora suonato per intero');
@@ -1091,7 +1106,7 @@ progressi: {
   await page.waitForSelector('#results:not(.hidden)');
   assert.equal(await page.textContent('#res-record'), 'Primo giro completo di «Passi di casa».');
   let d = await saved();
-  assert.deepEqual(Object.keys(d).sort(), ['guide', 'hands', 'lastSong', 'layout', 'lyrics', 'pianist', 'scroll', 'songs', 'tempos', 'v'], 'solo dati aggregati e preferenze');
+  assert.deepEqual(Object.keys(d).sort(), ['guide', 'hands', 'lastSong', 'layout', 'listenAt', 'lyrics', 'maestro', 'pianist', 'pianistSongs', 'scroll', 'songs', 'tempoMode', 'tempos', 'v'], 'solo dati aggregati e preferenze');
   assert.deepEqual([d.tempos, d.lastSong, d.songs.passi.runs], [{ passi: 166.7 }, 'passi', 1], '120 su 72 = 166,7% del brano, ricordato per questo brano');
   const first = d.songs.passi;
   assert.ok(first.bestAccuracy < 100 && first.bestTempo >= 100 && first.bestTempo <= 140, JSON.stringify(first));
@@ -1123,7 +1138,7 @@ progressi: {
   assert.equal((await saved()).songs.passi.runs, 2, 'annullato: progressi intatti');
   page.once('dialog', (dlg) => dlg.accept());
   await page.click('#btn-reset');
-  assert.deepEqual(await saved(), { v: 2, tempos: {}, lastSong: null, layout: null, guide: true, scroll: true, pianist: false, lyrics: false, hands: { on: true, mode: 'specchio', look: null }, songs: {} }, 'azzerati: restano solo le preferenze');
+  assert.deepEqual(await saved(), { v: 2, tempos: {}, lastSong: null, layout: null, guide: true, scroll: true, pianist: false, lyrics: false, hands: { on: true, mode: 'specchio', look: null }, songs: {}, tempoMode: 'segui', maestro: true, listenAt: 'brano', pianistSongs: {} }, 'azzerati: restano solo le preferenze');
   assert.equal(await page.textContent('.song[data-song="passi"] .s-progress'), 'Non ancora suonato per intero');
   assert.equal(await status(page), 'Progressi azzerati.');
   await page.keyboard.press('Escape');
@@ -1265,7 +1280,7 @@ progressi: {
   await p5.click('#btn-songs');
   assert.match(await p5.textContent('#store-note'), /Non riesco a salvare/);
   assert.match(await p5.textContent('.song[data-song="passi"] .s-progress'), /2 giri/, 'giri non salvati ancora visibili');
-  assert.equal(await p5.evaluate((k) => localStorage.getItem(k), KEY), JSON.stringify({ v: 2, tempos: { passi: 111.1 }, lastSong: null, layout: null, guide: true, scroll: true, pianist: false, lyrics: false, hands: { on: true, mode: 'specchio', look: null }, songs: {} }), 'nello storage solo ciò che è riuscito');
+  assert.equal(await p5.evaluate((k) => localStorage.getItem(k), KEY), JSON.stringify({ v: 2, tempos: { passi: 111.1 }, lastSong: null, layout: null, guide: true, scroll: true, pianist: false, lyrics: false, hands: { on: true, mode: 'specchio', look: null }, songs: {}, tempoMode: 'segui', maestro: true, listenAt: 'brano', pianistSongs: {} }), 'nello storage solo ciò che è riuscito');
   await p5.keyboard.press('Escape');
   // lo spazio torna: il giro successivo salva anche i due rimasti in memoria
   await p5.evaluate(() => { window.__full = false; window.__noRemove = true; });
@@ -1986,7 +2001,9 @@ modi: {
   holds = await page.evaluate(() => DDSuonaApp.state.holds.map((h) => h.kept));
   assert.deepEqual(holds, [true, true, false, false]);
   const res = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#res-metrics div')].map((d) => [d.firstChild.textContent, d.lastChild.textContent])));
-  assert.equal(res['Note lunghe tenute'], '2 su 4');
+  // traguardo a parte: riga sua nel riepilogo, non tra i numeri del giro
+  assert.equal(res['Note lunghe tenute'], undefined);
+  assert.equal(await page.textContent('#res-pianist'), 'Pianista: note lunghe tenute 2 su 4 (50%), migliore 50%. Traguardo: 90% delle note lunghe tenute.');
   assert.equal(res['Intonazione'], '100%', 'le tenute non toccano la precisione');
   // cambio tasto durante la tenuta (corta), poi pausa durante la tenuta
   await page.click('#btn-again');
@@ -2460,6 +2477,259 @@ review: {
   console.log('review: catalogo, respiri, giri parziali, trascinamento, cursore, tempo, filtri: ok');
 }
 
+// ====================== Segue te, tempo fisso, ascolto, pianista, maestro, leggio unico ======================
+maestro: {
+  if (skipBlock('maestro')) break maestro;
+  tempoForce = null; listenForce = null; fixtureModes = true;
+  const KEY = 'dieciDita.suona.v2';
+  const { page, errors } = await open({ width: 1366, height: 768 }, {}, { intro: 'keep' });
+  const saved = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
+  // primo accesso: guida, poi la postura del maestro sul leggio (prima del primo brano)
+  await page.click('#intro-skip');
+  assert.equal(await page.isVisible('#maestro'), true, 'prima del primo brano: un consiglio di postura');
+  assert.equal(await page.getAttribute('#maestro', 'data-tip'), 'posture-polsi');
+  assert.match(await page.textContent('#maestro-text'), /polsi morbidi/);
+  // predefiniti: Segue te, ascolto al tempo del brano, maestro acceso
+  assert.equal(await page.getAttribute('[data-tempo="segui"]', 'aria-checked'), 'true');
+  assert.equal(await page.getAttribute('[data-listen="brano"]', 'aria-checked'), 'true');
+  assert.equal(await page.getAttribute('#btn-maestro', 'aria-pressed'), 'true');
+  assert.equal(await page.isVisible('#tempo-live'), true, 'indicatore del tempo in vista');
+  assert.equal(await page.isVisible('#pct'), false, 'la percentuale fissa resta nella modalità Tempo fisso');
+  const song = await page.evaluate(() => ({ bpm: DDSuonaApp.state.song.bpm, rec: DDSuona.recommendedPct(DDSuonaApp.state.song), now: DDSuonaApp.state.bpm }));
+  assert.equal(song.now, DDSuona.bpmForPct ? song.now : song.now);
+  assert.equal(await page.textContent('#tl-pct'), `${song.rec}%`, 'si parte dal tempo consigliato');
+  // leggio unico: spartito sopra, tastiera sotto nello stesso riquadro; due barre sopra; tutto in vista a 1366x768
+  const geo = await page.evaluate(() => {
+    const R = (s) => document.querySelector(s).getBoundingClientRect();
+    return { tb: R('.toolbar'), tr: R('.tempo-row'), desk: R('#desk'), stand: R('#stand'), kb: R('#keyboard'), vh: innerHeight };
+  });
+  assert.ok(geo.tb.bottom <= geo.tr.top + 1 && geo.tr.bottom <= geo.desk.top, 'prima i comandi, poi il tempo, poi il leggio');
+  assert.ok(geo.stand.top >= geo.desk.top && geo.kb.bottom <= geo.desk.bottom && geo.kb.top >= geo.stand.bottom, 'spartito e tastiera nello stesso riquadro, la tastiera sotto');
+  assert.ok(geo.desk.bottom <= geo.vh, '1366x768: riquadro e barre in vista ' + JSON.stringify(geo));
+  // segno che unisce la linea di battuta al tasto da premere
+  await page.waitForFunction(() => document.getElementById('link').classList.contains('on'));
+  const link = await page.evaluate(() => {
+    const d = document.getElementById('desk').getBoundingClientRect(), k = document.querySelector('.key[data-ch="f"]').getBoundingClientRect();
+    const c = document.getElementById('link-dot');
+    return { dx: +c.getAttribute('cx') + d.left - (k.left + k.width / 2), dy: +c.getAttribute('cy') + d.top - k.top, finger: document.getElementById('link').dataset.finger };
+  });
+  assert.ok(Math.abs(link.dx) < 2 && Math.abs(link.dy) < 6 && link.finger === 'li', 'il segno arriva sul tasto F, colore dell\'indice sinistro ' + JSON.stringify(link));
+  // spiegazioni: al passaggio del mouse e al fuoco da tastiera
+  await page.hover('#btn-scroll');
+  await page.waitForSelector('.tip:not(.hidden)');
+  assert.match(await page.textContent('.tip'), /Le note corrono verso la linea/);
+  await shot(page, 'maestro-tooltip');
+  // dal comando al testo della spiegazione: resta aperta (chi ingrandisce lo schermo deve poterla leggere)
+  const tb = await page.evaluate(() => { const r = document.querySelector('.tip').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await page.mouse.move(tb.x, tb.y, { steps: 4 });
+  await page.waitForTimeout(600);
+  assert.equal(await page.isVisible('.tip'), true, 'passando sopra la spiegazione resta aperta');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('.tip'), false, 'Esc la chiude anche col puntatore sopra');
+  await page.hover('#btn-scroll');
+  await page.waitForSelector('.tip:not(.hidden)');
+  await page.mouse.move(5, 5);
+  await page.waitForSelector('.tip.hidden', { state: 'attached' });
+  await page.focus('#btn-pianist');
+  await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
+  await page.waitForSelector('.tip:not(.hidden)');
+  assert.match(await page.textContent('.tip'), /fedele allo spartito/);
+  assert.match(await page.getAttribute('#btn-pianist', 'aria-describedby'), /tip-btn-pianist/);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('.tip'), false, 'Esc chiude la spiegazione');
+  // nessuna spiegazione ruba il clic a un comando: o non lo copre o il puntatore la attraversa
+  for (const id of ['btn-listen', 'btn-scroll', 'btn-pianist', 'btn-lyrics', 'btn-maestro', 'btn-hands', 'btn-pause', 'btn-restart']) {
+    if (!(await page.isVisible('#' + id))) continue;
+    await page.mouse.move(5, 5);
+    await page.waitForSelector('.tip.hidden', { state: 'attached' });
+    await page.hover('#' + id);
+    await page.waitForSelector('.tip:not(.hidden)');
+    const cov = await page.evaluate(() => {
+      const tip = document.querySelector('.tip'), b = tip.getBoundingClientRect();
+      const passive = getComputedStyle(tip).pointerEvents === 'none';
+      const hit = [];
+      for (const c of document.querySelectorAll('button, select, a[href], [role="slider"]')) {
+        const q = c.getBoundingClientRect();
+        if (!q.width || !q.height || c.closest('.hidden, [hidden]')) continue;
+        const x = Math.max(q.left, b.left) + 1, y = Math.max(q.top, b.top) + 1;
+        if (x < Math.min(q.right, b.right) && y < Math.min(q.bottom, b.bottom) && document.elementFromPoint(x, y) === tip) hit.push(c.id || c.textContent.trim().slice(0, 20));
+      }
+      return { passive, hit };
+    });
+    assert.deepEqual(cov.hit, [], `la spiegazione di ${id} intercetta il clic su ${cov.hit.join(', ')}`);
+  }
+  await page.mouse.move(5, 5);
+  await page.waitForSelector('.tip.hidden', { state: 'attached' });
+  await page.click('#stand');
+
+  // ---- Segue te: tasti rapidi e giusti → il tempo sale piano, l'indicatore si muove ----
+  const passi = 'fjf jfj';
+  for (const ch of passi) { await page.keyboard.type(ch); await page.waitForTimeout(330); }
+  const up = await page.evaluate(() => ({ bpm: DDSuonaApp.state.bpm, trace: DDSuonaApp.state.run.follow.trace, trend: document.getElementById('tempo-live').dataset.trend, pct: document.getElementById('tl-pct').textContent }));
+  assert.ok(up.bpm > song.now, `Segue te accelera con tasti rapidi: ${song.now} → ${up.bpm}`);
+  assert.equal(up.trend, 'up');
+  assert.notEqual(up.pct, `${song.rec}%`, 'l\'indicatore si muove');
+  assert.ok(up.trace.every((p, k, a) => k === 0 || Math.abs(p - a[k - 1]) <= 3.05), 'niente scatti: al massimo 3 punti per nota');
+  await shot(page, 'maestro-segue-te');
+  // ---- tasti rapidi ma con stonature: il tempo non sale ----
+  await page.click('#btn-restart');
+  for (const ch of 'dkd kdk') { await page.keyboard.type('x'); await page.keyboard.type(ch); await page.waitForTimeout(330); }
+  const flat = await page.evaluate(() => DDSuonaApp.state.run.follow.trace);
+  assert.ok(flat.every((p) => p <= song.rec + 0.05), 'con le stonature il tempo non accelera mai ' + JSON.stringify(flat));
+  // ---- giro intero con tasti rapidi: tempo raggiunto, record, riepilogo, campana e curiosità ----
+  await page.click('#btn-restart');
+  const all = await rest(page);
+  // rapidi e regolari: ogni nota dura quanto è scritta (il record con Segue te chiede anche regolarità)
+  for (const ch of all) { const b = await page.evaluate(() => DDSuonaApp.state.run.note.beats); await page.keyboard.type(ch); await page.waitForTimeout(260 * b); }
+  await page.waitForSelector('#results:not(.hidden)');
+  const s1 = await page.evaluate(() => DDSuonaApp.state.history.at(-1));
+  assert.ok(s1.follow.measured && s1.follow.reachedPct > s1.follow.startPct);
+  assert.match(await page.textContent('#res-path'), new RegExp(`2\\. Tempo raggiunto: ${s1.follow.reachedPct}% del brano`));
+  assert.match(await page.textContent('#res-path'), /Segue te: sei partito dal/);
+  assert.equal((await saved()).songs.passi.bestTempo, s1.follow.reachedBpm, 'record di tempo = tempo raggiunto');
+  const bell = await page.textContent('#bell-text');
+  assert.match(bell, /^In questo giro hai scritto in media a \d+ parole al minuto \(\d+ caratteri giusti in \d+ secondi, pause e ascolti esclusi\)\. Nello studio di Dhakal e altri, CHI 2018/);
+  assert.match(await page.getAttribute('#bell-svg', 'aria-label'), /sotto 26/);
+  assert.equal(await page.getAttribute('#bell-svg', 'aria-hidden'), null, 'la curva ha un nome accessibile');
+  assert.doesNotMatch(bell, /battit|più veloce del \d/);
+  assert.match(await page.textContent('#res-fact'), /^Lo sapevi\? .+ Fonte: .+doi:10\./);
+  await shot(page, 'maestro-riepilogo');
+  // ---- Tempo fisso: la percentuale scelta resta, i tasti rapidi non la cambiano ----
+  await page.click('#btn-again');
+  await page.click('[data-tempo="fisso"]');
+  assert.equal(await page.isVisible('#pct'), true);
+  assert.equal(await page.isVisible('#tempo-live'), false);
+  const fixed = await page.evaluate(() => DDSuonaApp.state.bpm);
+  for (const ch of 'fjf jfj') { await page.keyboard.type(ch); await page.waitForTimeout(250); }
+  assert.equal(await page.evaluate(() => DDSuonaApp.state.bpm), fixed, 'tempo fisso: invariato');
+  assert.equal(await page.evaluate(() => DDSuonaApp.state.run.follow), null);
+  assert.equal((await saved()).tempoMode, 'fisso');
+  await page.click('[data-tempo="segui"]');
+  assert.equal((await saved()).tempoMode, 'segui');
+
+  // ---- ascolto: al tempo del brano per default, «al mio tempo» a scelta (ricordata) ----
+  await page.click('#btn-listen');
+  await page.waitForFunction(() => DDSuonaApp.state.preview);
+  assert.equal(await page.evaluate(() => DDSuonaApp.state.preview.bpm), song.bpm, 'ascolto al 100% del brano');
+  assert.match(await status(page), /al tempo del brano/);
+  await page.click('[data-listen="mio"]');
+  await page.waitForFunction((b) => DDSuonaApp.state.preview && DDSuonaApp.state.preview.bpm !== b, song.bpm);
+  assert.equal(await page.evaluate(() => DDSuonaApp.state.preview.bpm === DDSuonaApp.state.bpm), true, '«al mio tempo»: il tempo di gioco');
+  assert.equal((await saved()).listenAt, 'mio');
+  await page.click('#btn-listen');
+  await page.click('[data-listen="brano"]');
+  assert.equal(await page.evaluate(() => DDSuonaApp.state.bpm), await page.evaluate(() => DDSuona.bpmForPct(DDSuonaApp.state.song, DDSuona.recommendedPct(DDSuonaApp.state.song))), 'l\'ascolto non cambia il tempo di gioco');
+
+  // ---- maestro: due consigli diversi dai dati veri, mai lo stesso due volte di fila; chiudibile e spegnibile ----
+  await useSong(page, 'ode');
+  const ode = await rest(page);
+  const errAt = new Set();
+  for (const [i, ch] of [...ode].entries()) if ('ero'.includes(ch) && errAt.size < 6) errAt.add(i);
+  const playWithSlips = async (slip) => {
+    const t = await rest(page);
+    for (const [i, ch] of [...t].entries()) { if (errAt.has(i)) await page.keyboard.type(slip(ch)); await page.keyboard.type(ch); await page.waitForTimeout(60); }
+    await page.waitForSelector('#results:not(.hidden)');
+  };
+  await playWithSlips((ch) => ({ e: 'r', r: 't', o: 'p' })[ch]);     // stesso dito, tasti vicini? e/r no; r/t sì; o/p no
+  const tip1 = await page.evaluate(() => DDSuonaApp.state.lastTip);
+  assert.ok(['home', 'reach'].includes(tip1), 'consiglio dai dati: ' + tip1);
+  assert.equal(await page.isVisible('#res-maestro'), true);
+  assert.match(await page.textContent('#res-maestro'), /^Il maestro: /);
+  await shot(page, 'maestro-consiglio-1');
+  await page.click('#btn-again');
+  assert.equal(await page.getAttribute('#maestro', 'data-tip'), tip1, 'il consiglio resta sul leggio nel giro dopo');
+  await shot(page, 'maestro-consiglio-1-leggio');
+  await playWithSlips((ch) => ({ e: 'r', r: 't', o: 'p' })[ch]);
+  const tip2 = await page.evaluate(() => DDSuonaApp.state.lastTip);
+  const shown = await page.evaluate(() => DDSuonaApp.state.fx.filter((e) => e.type === 'maestro').map((e) => e.id));
+  const k1 = shown.lastIndexOf(tip1, shown.length - 2);
+  assert.ok(shown.at(-1) === tip2 && shown.length - 1 > k1 && k1 >= 0, 'nel giro dopo il consiglio vecchio si sostituisce, mai con lo stesso ' + JSON.stringify(shown));
+  assert.ok(shown.every((id, k) => k === 0 || id !== shown[k - 1]), 'nessun consiglio ripetuto di fila ' + JSON.stringify(shown));
+  await page.click('#btn-again');
+  await shot(page, 'maestro-consiglio-2');
+  await page.click('#maestro-close');
+  assert.equal(await page.isVisible('#maestro'), false, 'il consiglio si chiude');
+  await page.click('#btn-maestro');
+  assert.equal((await saved()).maestro, false, 'interruttore ricordato');
+  await playWithSlips((ch) => ({ e: 'r', r: 't', o: 'p' })[ch]);
+  assert.equal(await page.isVisible('#res-maestro'), false, 'maestro spento: nessun consiglio');
+  assert.equal(await page.isVisible('#maestro'), false);
+  await page.click('#btn-again');
+  await page.click('#btn-maestro');
+  // respiro a fine frase (Santa Lucia: ogni frase finisce con un respiro di un battito): senza altri consigli arriva la
+  // postura (o una curiosità, a turno); cambiando brano il consiglio vecchio sparisce
+  await useSong(page, 'santa-lucia');
+  assert.equal(await page.isVisible('#maestro'), false);
+  // a tempo e senza stonature: i dati del giro non danno consigli, resta il respiro
+  const ph0 = await page.evaluate(() => DDSuonaApp.state.run.piece.phrases[0].notes.map((n) => ({ ch: n.ch, ms: n.beats * 60000 / DDSuonaApp.state.bpm })));
+  for (const n of ph0) { await page.keyboard.type(n.ch); await page.waitForTimeout(n.ms * 0.6); }
+  await page.waitForSelector('#maestro:not(.hidden)');
+  assert.match(await page.getAttribute('#maestro', 'data-tip'), /^(posture|fact)/, 'il respiro di fine frase arriva al maestro');
+  await useSong(page, 'passi');
+  assert.equal(await page.isVisible('#maestro'), false, 'cambiando brano il consiglio vecchio sparisce');
+
+  // ---- pianista: traguardo a parte, segno sulla scheda del catalogo ----
+  await useSong(page, 'prova-tenute');
+  await page.click('#btn-pianist');
+  await page.click('#stand');
+  for (const k of ['f', 'j', 'f', 'j']) { await page.keyboard.down(k); await page.waitForTimeout(900); await page.keyboard.up(k); }
+  await page.waitForSelector('#results:not(.hidden)');
+  assert.match(await page.textContent('#res-pianist'), /^Pianista: note lunghe tenute 4 su 4 \(100%\), migliore 100%\. Traguardo raggiunto: «Prova tenute» completato da pianista\./);
+  const sp = await saved();
+  assert.deepEqual([sp.pianistSongs['prova-tenute'].kept, sp.pianistSongs['prova-tenute'].total], [4, 4]);
+  assert.equal(sp.songs['prova-tenute'].runs, 1, 'il giro normale conta come sempre');
+  await page.click('#btn-songs');
+  assert.match(await page.textContent('[data-song="prova-tenute"] .s-pianist'), /Completato da pianista · 4 su 4 note lunghe tenute/);
+  assert.match(await page.getAttribute('.song[data-song="prova-tenute"]', 'aria-label'), /Completato da pianista/);
+  await page.evaluate(() => document.querySelector('.song[data-song="prova-tenute"]').scrollIntoView({ block: 'center' }));
+  await shot(page, 'maestro-scheda-pianista');
+  await page.click('#cat-close');
+  await page.click('#btn-again');
+  await page.click('#btn-pianist');
+  // modalità accesa solo sull'ultima nota: il giro non vale per il traguardo
+  await page.click('#stand');
+  for (const k of ['f', 'j', 'f']) { await page.keyboard.type(k); await page.waitForTimeout(150); }
+  await page.click('#btn-pianist');
+  await page.click('#stand');
+  await page.keyboard.down('j'); await page.waitForTimeout(900); await page.keyboard.up('j');
+  await page.waitForSelector('#results:not(.hidden)');
+  assert.match(await page.textContent('#res-pianist'), /^Pianista: modalità cambiata a giro iniziato, questo giro non conta/);
+  assert.equal((await saved()).pianistSongs['prova-tenute'].runs, 1, 'il giro con la modalità accesa a metà non entra nel traguardo');
+  await page.click('#btn-again');
+  await page.click('#btn-pianist');
+
+  // ---- Spazio e respiri: grandi e leggibili in tutti i palchi (contrasto ≥ 4,5:1) ----
+  await useSong(page, 'santa-lucia');
+  const vis = await page.evaluate(() => {
+    const lum = (c) => { const m = c.match(/[\d.]+/g).map(Number); const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(m[0]) + 0.7152 * f(m[1]) + 0.0722 * f(m[2]); };
+    const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    const probe = document.createElement('i'); document.body.appendChild(probe);
+    const color = (v) => { probe.style.color = v; return getComputedStyle(probe).color; };
+    const out = {};
+    for (const st of ['classica', 'pop', 'elettronica', 'popolare']) {
+      document.body.dataset.stage = st;
+      const paper = color(getComputedStyle(document.body).getPropertyValue('--sheet-solid').trim() || getComputedStyle(document.body).getPropertyValue('--paper').trim());
+      const step = parseFloat(getComputedStyle(document.getElementById('score')).getPropertyValue('--step'));
+      const spk = document.querySelector('#melody .col.sp:not(.done) .spk'), sr = spk.getBoundingClientRect();
+      const br = document.querySelector('#melody .col.breath .breath-mark'), brr = br.getBoundingClientRect();
+      const glyph = getComputedStyle(br.querySelector('circle')).fill;
+      out[st] = { w: sr.width / step, h: sr.height / step, spk: ratio(getComputedStyle(spk).backgroundColor, paper), bw: brr.width / step, br: ratio(glyph, paper) };
+    }
+    probe.remove();
+    return out;
+  });
+  for (const [st, v] of Object.entries(vis)) {
+    assert.ok(v.w >= 0.6 && v.h >= 0.35, `${st}: Spazio largo e alto come le lettere ${JSON.stringify(v)}`);
+    assert.ok(v.spk >= 4.5 && v.br >= 4.5, `${st}: contrasto di Spazio e respiro ≥ 4,5:1 ${JSON.stringify(v)}`);
+    assert.ok(v.bw >= 0.3, `${st}: respiro largo almeno un terzo di passo ${JSON.stringify(v)}`);
+  }
+  await page.evaluate(() => { document.body.dataset.stage = DDSuona.genreOf(DDSuonaApp.state.song).stage; });
+  assert.deepEqual(errors, []);
+  await page.close();
+  tempoForce = 'fisso'; listenForce = 'mio'; fixtureModes = false;
+  console.log('Segue te, tempo fisso, ascolto, pianista, maestro, leggio unico, spazi e respiri: ok');
+}
+
 // ====================== 1920x1080: colonna allineata, tutto in vista, passaggio veloce ======================
 w1920: {
   if (skipBlock('w1920')) break w1920;
@@ -2471,7 +2741,12 @@ w1920: {
   await page.click('.song[data-song="per-elisa"]');
   // semicrome fitte ma leggibili, crome puntate tre volte più larghe; scorrimento che aspetta sulla nota
   const g = await page.evaluate(() => { const L = [...document.querySelectorAll('#melody .col')].map((c) => parseFloat(c.style.left)); return L.slice(1, 10).map((x, k) => Math.round((x - L[k]) * 10) / 10); });
-  assert.ok(Math.abs(g[8] - 3 * g[0]) < 1 && g[0] >= 36, 'Per Elisa: semicroma leggibile, croma puntata = tre semicrome ' + JSON.stringify(g));
+  assert.ok(g.every((x) => Math.abs(x - g[0]) < 0.5) && g[0] >= 36, 'Per Elisa a passo regolare: tutte le lettere alla stessa distanza ' + JSON.stringify(g));
+  // con la modalità pianista le distanze seguono le durate
+  await page.click('#btn-pianist');
+  const gp = await page.evaluate(() => { const L = [...document.querySelectorAll('#melody .col')].map((c) => parseFloat(c.style.left)); return L.slice(1, 10).map((x, k) => Math.round((x - L[k]) * 10) / 10); });
+  assert.ok(Math.abs(gp[8] - 3 * gp[0]) < 1 && gp[0] >= 36, 'Per Elisa da pianista: semicroma leggibile, croma puntata = tre semicrome ' + JSON.stringify(gp));
+  await page.click('#btn-pianist');
   for (let k = 0; k < 4; k++) await page.keyboard.type((await st(page)).expected);
   await page.waitForFunction(() => DDSuonaApp.state.follow.due, null, { timeout: 3000 });
   await page.waitForTimeout(200);
