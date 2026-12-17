@@ -29,6 +29,26 @@ const MOVE_FULL = 0.02;     // m: oltre questa distanza da casa il dito è «in 
 const MAX_OMEGA = 28;       // rad/s: velocità angolare massima di un'articolazione
 const PAD = new THREE.Vector3(0, 0.0058, 0.0035);   // dalla superficie del tasto alla punta (osso) del dito
 const smooth01 = (u) => { u = Math.min(1, Math.max(0, u)); return u * u * (3 - 2 * u); };
+export const REACH = 0.024;   // m: fin qui (in pianta, dal suo posto nella mano) il dito si allunga da solo: lettere e cifre
+const REACH_FAR = 0.002;      // m: per i tasti lontani la mano si sposta finché il dito resta a questa distanza dal suo posto
+const CARRY_LIFT = 0.007;     // m: le dita portate dalla mano passano sopra i tasti, non dentro
+/** Quanto si allunga il dito quando il tasto è a distanza r dal suo posto: tutto fino a REACH, poi sempre meno fino a REACH_FAR. */
+function residual(r) { return r <= REACH ? r : Math.max(REACH_FAR, REACH - 2 * (r - REACH)); }
+/**
+ * Spostamento in più della mano (in pianta) per il dito più lontano dal suo posto nella mano già spostata di `follow`:
+ * zero finché ogni dito è a portata (lettere e cifre di Suona), poi cresce con continuità e sui tasti lontani (Home,
+ * frecce, tastierino, tasti F) la mano porta il dito a REACH_FAR dal tasto, cioè quasi sopra.
+ */
+export function handShift(follow, deltas) {
+  let far = null, best = REACH;
+  for (const d of deltas) {
+    const r = Math.hypot(d.x - follow.x, d.z - follow.z);
+    if (r > best) { best = r; far = d; }
+  }
+  if (!far) return new THREE.Vector3();
+  const rx = far.x - follow.x, rz = far.z - follow.z, k = 1 - residual(best) / best;
+  return new THREE.Vector3(rx * k, 0, rz * k);
+}
 const nowS = () => performance.now() / 1000;
 
 const STAGES = STAGE_THEMES;
@@ -63,10 +83,11 @@ export class Hands3D {
     return h;
   }
 
-  constructor(box, { layoutId = 'it', log = [], clock = () => null, look = null, mode = 'avanti', onSlow = null, guardFps = true, base = 'assets/mani/', label = null } = {}) {
+  constructor(box, { layoutId = 'it', format = null, log = [], clock = () => null, look = null, mode = 'avanti', onSlow = null, guardFps = true, base = 'assets/mani/', label = null } = {}) {
     this.label = label;
     this.box = box;
     this.layoutId = layoutId;
+    this.format = format ? { size: format.size, std: format.std } : { size: '75', std: 'ansi' };
     this.log = log;
     this.clock = clock;
     this.look = cleanView({ ...suonaView(), ...(look || {}) }, suonaView());
@@ -112,7 +133,7 @@ export class Hands3D {
     key.position.set(-0.25, 0.6, 0.3);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
-    Object.assign(key.shadow.camera, { left: -0.25, right: 0.25, top: 0.2, bottom: -0.2, near: 0.2, far: 1.2 });
+    Object.assign(key.shadow.camera, { left: -0.34, right: 0.34, top: 0.24, bottom: -0.24, near: 0.2, far: 1.2 });
     key.shadow.radius = 6; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.002;
     scene.add(key);
     this.keyLight = key;
@@ -149,7 +170,7 @@ export class Hands3D {
     const layout = window.DD.LAYOUTS[id] || window.DD.LAYOUTS.it;
     this.layoutId = layout.id;
     if (this.kb) { this.scene.remove(this.kb.group); this.kb.dispose(); }
-    this.kb = new Keyboard(layout);
+    this.kb = new Keyboard(layout, this.format);
     this.scene.add(this.kb.group);
     if (this.theme) this.kb.setTheme(this.theme);
     const kb = this.kb;
@@ -188,7 +209,21 @@ export class Hands3D {
 
   setLayout(id) {
     if (!this.kb || id === this.layoutId) return;
-    this._setupLayout(id);
+    this._rebuild(() => this._setupLayout(id));
+  }
+  /** Rifà la tastiera; se c'è un ascolto, le tracce si rifanno sui tasti nuovi con lo stesso calendario e orologio. */
+  _rebuild(fn) {
+    const pv = this.timeline && this._preview;
+    fn();
+    if (pv) { this.lastHand = pv.lastHand; this.previewStart(pv); }
+  }
+
+  /** Formato fisico (js/formati.js): { size, std }. Le dita restano dove sono; cambiano i tasti intorno e l'inquadratura. */
+  setFormat(f) {
+    const next = { size: f && f.size ? f.size : '75', std: f && f.std === 'iso' ? 'iso' : 'ansi' };
+    if (next.size === this.format.size && next.std === this.format.std) return;
+    this.format = next;
+    if (this.kb) this._rebuild(() => this._setupLayout(this.layoutId));
   }
 
   // ---------- da pressione di Suona a dito e tasto ----------
@@ -357,6 +392,7 @@ export class Hands3D {
    * esattamente quando la nota suona; il tasto morto (US) poco prima della lettera; il Maiusc un attimo prima.
    */
   previewStart({ events, plans, clock, deadLead = 0.22 }) {
+    this._preview = { events, plans, clock, deadLead, lastHand: this.lastHand };
     const presses = [];
     let lastHand = this.lastHand, prevT = -1;
     events.forEach((e, i) => {
@@ -519,11 +555,14 @@ export class Hands3D {
     cam.fov = c.fov;
     cam.aspect = w / h;
     cam.updateProjectionMatrix();
-    const look = new THREE.Vector3(-0.002, 0, -0.01);
+    // tutta la tastiera del formato (piastra), con le punte delle dita; le mani escono in basso. Il formato largo
+    // (100%) allontana la camera e la sposta a destra, verso il centro della piastra
+    const b = this.kb.bounds;
+    const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+    const look = new THREE.Vector3(cx - 0.002, 0, cz - 0.01);
     const dir = new THREE.Vector3(...c.pos).sub(new THREE.Vector3(...c.look)).normalize();
     const box = [];
-    // tastiera dalla fila dei numeri alla barra spaziatrice, con le punte delle dita; le mani escono in basso
-    for (const x of [-0.158, 0.158]) for (const y of [0, 0.02]) for (const z of [-0.052, 0.047]) box.push(new THREE.Vector3(x, y, z));
+    for (const x of [b.x0 - 0.0065, b.x1 + 0.0065]) for (const y of [0, 0.02]) for (const z of [b.z0 + 0.0045, b.z1 - 0.0095]) box.push(new THREE.Vector3(x, y, z));
     const fits = (d) => {
       cam.position.copy(look).addScaledVector(dir, d);
       cam.lookAt(look);
@@ -608,6 +647,17 @@ export class Hands3D {
       for (const f of SIDE_ROW[side]) { const d = delta[f].clone(); d.y = 0; const w = d.length(); goal.addScaledVector(d, w); wsum += w; }
       if (wsum > 1e-6) goal.multiplyScalar(0.4 / wsum);
       if (goal.length() > 0.02) goal.setLength(0.02);
+      // tasti lontani (Home, frecce, tastierino, tasti F): come una persona vera tutta la mano si sposta verso il
+      // blocco, il dito resta a portata (REACH dal suo posto nella mano spostata) e le altre dita vanno con la mano
+      const extra = handShift(goal, [...SIDE_ROW[side], side + 't'].map((f) => delta[f]));
+      if (extra.lengthSq() > 0) {
+        const lift = smooth01(extra.length() / 0.012) * CARRY_LIFT;
+        for (const f of [...SIDE_ROW[side], side + 't']) {
+          if (Math.hypot(delta[f].x, delta[f].z) > 0.004) continue;    // dito che lavora: resta sul suo tasto
+          want[f].add(extra); want[f].y += lift;
+        }
+        goal.add(extra);
+      }
       const hand = side === 'l' ? this.hands.left : this.hands.right;
       hand.root.position.copy(hand.home).add(goal);
       hand.root.updateMatrixWorld(true);

@@ -352,3 +352,62 @@ test('livello del testo: ogni passo dal vivo parte da un campo in cui l’effett
   const order = S.giro('testo', 'pc').map((s) => s.id);
   for (let i = 0; i < order.length; i++) if (order[i] === 'ripeti') assert.equal(order[i - 1], 'annulla', 'Ripeti viene sempre subito dopo Annulla');
 });
+
+// ---------- formati (js/formati.js): tasti assenti con Fn ----------
+const FMT = require('../js/formati.js');
+test('formato senza il tasto: la combinazione passa da Fn, con le dita giuste', () => {
+  const g60 = FMT.geometry('60', 'ansi', 'it', 'pc'), g75 = FMT.geometry('75', 'ansi', 'it', 'pc'), g65 = FMT.geometry('65', 'ansi', 'it', 'pc');
+  const altF4 = S.comboFor(S.byId('chiudi-programma') || S.SHORTCUTS.find((s) => s.combo.pc && s.combo.pc.key === 'F4'), 'pc');
+  assert.equal(S.label(altF4, 'pc', g75), 'Alt + F4');
+  assert.equal(S.label(altF4, 'pc', g60), 'Alt + Fn + 4');
+  assert.match(S.fnNote(altF4, g60), /Fn \+ 4/);
+  assert.equal(S.fnNote(altF4, g75), '');
+  const fs = S.fingersFor(altF4, 'pc', 'it', g60);
+  assert.deepEqual(fs.map((f) => [f.code, f.f3, f.role]), [['AltLeft', 'lt', 'mod'], ['Fn', 'rt', 'mod'], ['Digit4', 'li', 'key']]);
+  assert.match(S.fingerText(altF4, 'pc', 'it', g60), /pollice destro su Fn/);
+  const home = { mods: ['Control'], key: 'Home' };
+  assert.equal(S.label(home, 'pc', g65), 'Ctrl + Fn + ←');
+  assert.equal(S.label(home, 'pc', g60), 'Ctrl + Fn + U');
+  assert.equal(S.label(home, 'pc', null), 'Ctrl + Home');
+  const right = { mods: ['Control'], key: 'ArrowRight' };
+  assert.equal(S.label(right, 'pc', g60), 'Ctrl + Fn + L');
+  assert.equal(S.parts(right, 'pc', g60).at(-1).stands, '→');
+});
+test('tastiera disegnata: sul 60% si suona con Fn agganciato', () => {
+  const g60 = FMT.geometry('60', 'ansi', 'it', 'pc'), g75 = FMT.geometry('75', 'ansi', 'it', 'pc');
+  const sc = S.SHORTCUTS.find((s) => s.combo.pc && s.combo.pc.key === 'F4');
+  assert.ok(S.simMatch(sc, 'pc', 'it', g75, ['Alt'], 'F4'));
+  assert.ok(!S.simMatch(sc, 'pc', 'it', g60, ['Alt'], 'Digit4'));
+  assert.ok(S.simMatch(sc, 'pc', 'it', g60, ['Alt', 'Fn'], 'Digit4'));
+  assert.ok(!S.simMatch(sc, 'pc', 'it', g75, ['Alt', 'Fn'], 'Digit4'));
+  const ct = S.SHORTCUTS.find((s) => s.combo.pc && s.combo.pc.key === 't' && s.combo.pc.mods.length === 1);
+  assert.ok(S.simMatch(ct, 'pc', 'it', g60, ['Control'], 'KeyT'), 'le lettere non cambiano');
+});
+test('Home e Fine: il dito della presa e della guida è quello del formato', () => {
+  for (const s of FMT.SIZES) for (const std of ['ansi', 'iso']) {
+    const g = FMT.geometry(s.id, std, 'it', 'pc');
+    for (const key of ['Home', 'End', 'PageUp', 'ArrowRight']) for (const mods of [[], ['Control'], ['Shift']]) {
+      const combo = { mods, key };
+      const fs = S.fingersFor(combo, 'pc', 'it', g);
+      const k = fs.find((f) => f.role === 'key');
+      const sub = S.fnSub(combo, g, 'it');
+      const want = g.at(sub ? sub.via : S.keyCode(key, 'it'));
+      if (!want) continue;
+      const wf = want.f === 'th' ? 'th' : want.f;
+      assert.ok(k.finger === wf || fs.filter((f) => f.role === 'mod').some((m) => m.f3 === wf),
+        `${s.id} ${std} ${mods.join('+')} ${key}: dito ${k.f3}, formato ${wf}`);
+      // la riga delle dita nomina lo stesso dito della presa
+      const LONG = { rm: 'medio destro', rp: 'mignolo destro', rr: 'anulare destro', ri: 'indice destro' };
+      if (LONG[k.f3]) assert.match(S.fingerText(combo, 'pc', 'it', g), new RegExp(LONG[k.f3], 'i'));
+    }
+  }
+});
+test('consiglio scritto: solo se vale per il formato (Fine col medio solo dove Fine sta sopra le frecce)', () => {
+  const fine = S.byId('fine-riga') || S.SHORTCUTS.find((s) => s.combo.pc && s.combo.pc.key === 'End' && !s.combo.pc.mods.length);
+  const combo = S.comboFor(fine, 'pc');
+  const ok = { 60: false, 65: false, 75: false, tkl: true, 96: false, 100: true };
+  for (const [size, want] of Object.entries(ok)) assert.equal(S.tipFits(combo, 'pc', 'it', FMT.geometry(size, 'ansi', 'it', 'pc')), want, size);
+  assert.equal(S.tipFits(combo, 'pc', 'it', null), true, 'senza formato: il consiglio scritto');
+  const copia = S.comboFor(S.byId('copia'), 'pc');
+  for (const s of FMT.SIZES) assert.equal(S.tipFits(copia, 'pc', 'it', FMT.geometry(s.id, 'ansi', 'it', 'pc')), true);
+});

@@ -61,6 +61,9 @@
   function browserStorage() { try { const ls = window.localStorage; ls.getItem(D.STORE_KEY); return ls; } catch (e) { return null; } }
   const storage = PROVA ? null : browserStorage();
   const store = new D.ProgressStore(storage);
+  // forma fisica della tastiera (js/formati.js), comune a Suona e Scorciatoie: dieciDita.tastiera.v1, mai in ?prova=1
+  const FMT = KB.Formati;
+  S.fmt = FMT.load(storage);
   S.store = store;
   if (!PROVA) {
     if (store.layout) S.layout = store.layout;
@@ -145,78 +148,111 @@
   const MODS = { '⇥': ['tab', 'Tab'], '⇪': ['caps', 'Bloc Maiusc'], '⇧': ['shift', 'Maiusc'], '↵': ['enter', 'Invio'], '⌫': ['back', 'Cancella'], Ctrl: ['ctrl', 'Ctrl'], Alt: ['alt', 'Alt'], AltGr: ['altgr', 'AltGr'] };
   const keyFor = (id) => modEls[id] || keyEls[id];
   const isLetterKey = (k) => /^\p{L}$/u.test(k.k) && k.s === k.k.toUpperCase();
+  /**
+   * Tastiera piatta nel formato scelto (js/formati.js): una griglia a quarti di tasto, ogni tasto al suo posto (tasti
+   * alti e Invio ISO a L compresi). Suonano solo i tasti del layout; gli altri (F, frecce, tastierino…) sono disegnati.
+   * Altezza: la tastiera resta alta come quella di 5 file (--rows-u), il 100% si stringe in larghezza (--kw).
+   */
   function buildKeyboard() {
     if (hands && hands.setLayout) hands.setLayout(S.layout);   // tastiera 3D con lo stesso layout
+    if (hands && hands.setFormat) hands.setFormat(S.fmt);
     const kb = $('keyboard');
     kb.innerHTML = '';
     for (const k of Object.keys(keyEls)) delete keyEls[k];
     for (const k of Object.keys(modEls)) delete modEls[k];
     S.vShift = false; S.vDead = null;
     const shifted = [];
-    lay().rows.forEach((row, ri) => {
-      const r = document.createElement('div');
-      r.className = 'kb-row';
-      let used = 0, shifts = 0;
-      const cells = [];
-      for (const k of row) {
-        const el = document.createElement('div');
-        const span = Math.round(k.w * 4);
-        used += span;
-        el.className = 'key';
-        el.style.gridColumn = `span ${span}`;
-        const cap = document.createElement('span');
-        cap.className = 'cap';
-        if (k.mod) {
-          let [kind, word] = MODS[k.label] || ['other', k.label];
-          if (kind === 'shift') kind = shifts++ ? 'shiftR' : 'shiftL';
-          el.classList.add('mod');
-          el.dataset.mod = kind;
-          if (['shiftL', 'shiftR', 'tab', 'caps', 'enter', 'back'].includes(kind)) el.dataset.finger = k.f; else el.classList.add('dim');
-          cap.innerHTML = '<span class="sym"></span><span class="word"></span>';
-          cap.firstChild.textContent = /^[A-Z]/.test(k.label) ? '' : k.label;
-          cap.lastChild.textContent = word;
-          modEls[kind] = el;
-          if (kind === 'shiftL' || kind === 'shiftR') {
-            el.setAttribute('role', 'button');
-            el.setAttribute('aria-label', word + (kind === 'shiftL' ? ' sinistro' : ' destro'));
-            el.addEventListener('pointerdown', (e) => { e.preventDefault(); wakeAudio(); virtualShift(); });
-          }
-        } else {
-          el.dataset.ch = k.k;
-          el.dataset.finger = k.f;
+    const geo = FMT.geometry(S.fmt.size, S.fmt.std, S.layout, 'pc');
+    kb.dataset.format = `${geo.size}-${geo.std}`;
+    if (geo.width > 17) kb.dataset.wide = ''; else delete kb.dataset.wide;
+    kb.style.setProperty('--kw', geo.width);
+    kb.style.setProperty('--rows-u', geo.height);
+    kb.style.setProperty('--cols', Math.round(geo.width * 4));
+    kb.style.setProperty('--rows', Math.round(geo.height * 4));
+    const top = Math.round(geo.yMain * 4), rest = Math.round((geo.height - geo.yMain) * 4);
+    kb.style.setProperty('--rows-phone', `${top ? `repeat(${top}, 0px) ` : ''}repeat(${rest}, calc(var(--key-h) / 4))`);
+    const SHIFT_KIND = { ShiftLeft: 'shiftL', ShiftRight: 'shiftR' };
+    for (const e of geo.keys) {
+      const k = e.key;
+      const el = document.createElement('div');
+      el.className = 'key';
+      el.style.gridColumn = `${Math.round(e.x * 4) + 1} / span ${Math.round(e.w * 4)}`;
+      el.style.gridRow = `${Math.round(e.y * 4) + 1} / span ${Math.round(e.h * 4)}`;
+      el.dataset.code = e.code;
+      el.dataset.block = e.block;
+      if (e.shape) el.classList.add(e.shape);
+      if (e.w < 1.5) el.dataset.narrow = '';
+      const cap = document.createElement('span');
+      cap.className = 'cap';
+      if (k.mod) {
+        let [kind, word] = (!k.deco && MODS[k.label]) || ['other', e.label || k.label];
+        if (kind === 'shift') kind = SHIFT_KIND[e.code];
+        el.classList.add('mod');
+        el.dataset.mod = kind;
+        if (['shiftL', 'shiftR', 'tab', 'caps', 'enter', 'back'].includes(kind)) el.dataset.finger = k.f; else el.classList.add('dim');
+        cap.innerHTML = '<span class="sym"></span><span class="word"></span>';
+        cap.firstChild.textContent = kind === 'other' || /^[A-Z]/.test(k.label) ? '' : k.label;
+        cap.lastChild.textContent = word;
+        if (kind !== 'other') modEls[kind] = el;
+        if (kind === 'shiftL' || kind === 'shiftR') {
           el.setAttribute('role', 'button');
-          if (k.k === ' ') {
-            el.classList.add('space');
-            cap.textContent = 'spazio';
-            el.setAttribute('aria-label', 'spazio');
-          } else if (isLetterKey(k)) {
-            cap.textContent = k.k.toUpperCase();
-            el.setAttribute('aria-label', k.k);
-          } else {
-            el.classList.add('two');
-            cap.innerHTML = '<span class="up"></span><span class="lo"></span>';
-            cap.firstChild.textContent = k.s;
-            cap.lastChild.textContent = k.k;
-            el.setAttribute('aria-label', k.k);
-          }
-          if (k.k === lay().homeRow[9]) el.classList.add('rest');
-          keyEls[k.k] = el;
-          if (k.s && k.s !== k.k) shifted.push([k.s, el]);
-          el.addEventListener('pointerdown', (e) => { e.preventDefault(); wakeAudio(); virtualKey(k); });
+          el.setAttribute('aria-label', word + (kind === 'shiftL' ? ' sinistro' : ' destro'));
+          el.addEventListener('pointerdown', (ev) => { ev.preventDefault(); wakeAudio(); virtualShift(); });
         }
-        cap.className = 'cap';
-        el.appendChild(cap);
-        if (k.k === 'f' || k.k === 'j') { const b = document.createElement('i'); b.className = 'bump'; el.appendChild(b); }
-        cells.push(el);
+      } else {
+        el.dataset.ch = k.k;
+        el.dataset.finger = k.f;
+        el.setAttribute('role', 'button');
+        if (k.k === ' ') {
+          el.classList.add('space');
+          cap.textContent = 'spazio';
+          el.setAttribute('aria-label', 'spazio');
+        } else if (isLetterKey(k)) {
+          cap.textContent = k.k.toUpperCase();
+          el.setAttribute('aria-label', k.k);
+        } else {
+          el.classList.add('two');
+          cap.innerHTML = '<span class="up"></span><span class="lo"></span>';
+          cap.firstChild.textContent = k.s;
+          cap.lastChild.textContent = k.k;
+          el.setAttribute('aria-label', k.k);
+        }
+        if (k.k === lay().homeRow[9]) el.classList.add('rest');
+        keyEls[k.k] = el;
+        if (k.s && k.s !== k.k) shifted.push([k.s, el]);
+        el.addEventListener('pointerdown', (ev) => { ev.preventDefault(); wakeAudio(); virtualKey(k); });
       }
-      const rest = 60 - used;
-      const filler = (n) => { const f = document.createElement('div'); f.className = 'key fill'; f.style.gridColumn = `span ${n}`; return f; };
-      if (rest > 0 && ri === lay().rows.length - 1) { r.appendChild(filler(Math.floor(rest / 2))); cells.forEach((c) => r.appendChild(c)); if (rest - Math.floor(rest / 2)) r.appendChild(filler(rest - Math.floor(rest / 2))); } else { cells.forEach((c) => r.appendChild(c)); if (rest > 0) r.appendChild(filler(rest)); }
-      kb.appendChild(r);
-    });
+      el.appendChild(cap);
+      if (k.k === 'f' || k.k === 'j') { const b = document.createElement('i'); b.className = 'bump'; el.appendChild(b); }
+      kb.appendChild(el);
+    }
     for (const [c, el] of shifted) if (!keyEls[c]) keyEls[c] = el;
     if (modEls.caps) modEls.caps.classList.toggle('is-warn', S.caps);
     document.querySelectorAll('.kb-layout [data-layout]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.layout === S.layout)));
+    renderFormat();
+  }
+  /** Scelta del formato nel pannello Impostazioni: forma (60%…100%) e Invio (ANSI / ISO). */
+  function renderFormat() {
+    const size = $('kb-size'), std = $('kb-std');
+    if (!size || !std) return;
+    if (!size.options.length) {
+      // etichette corte (il pannello resta su due righe a 1366); la spiegazione sta nel title
+      for (const f of FMT.SIZES) size.add(new Option(f.id === '75' ? '75% (Air75)' : f.name, f.id));
+      for (const f of FMT.STDS) std.add(new Option(f.name, f.id));
+    }
+    size.value = S.fmt.size; std.value = S.fmt.std;
+    const d = FMT.SIZES.find((f) => f.id === S.fmt.size);
+    size.title = d ? `Forma della tastiera: ${d.desc}` : '';
+    std.title = (FMT.STDS.find((f) => f.id === S.fmt.std) || {}).desc || '';
+  }
+  function setFormat(next) {
+    S.fmt = FMT.clean({ ...S.fmt, ...next });
+    FMT.save(storage, S.fmt, { prova: PROVA });
+    buildKeyboard();
+    buildIntroKeyboard();
+    renderGuide();
+    queueLink();
+    say(`Tastiera ${FMT.formatName(S.fmt)}: la forma cambia, i caratteri restano quelli della tastiera ${D.LAYOUT_NAMES[S.layout]}.`);
   }
   /** Tastiera a schermo: Maiusc vale per il tasto successivo; i tasti morti (US) aspettano la lettera. */
   /** Tastiera a schermo: Maiusc e tasto morto toccati non sopravvivono a un giro nuovo o a un cambio di tastiera. */
@@ -303,13 +339,14 @@
       try {
         await loadHandsModule();
         inst = await D.Hands3D.create($('hands3d'), {
-          layoutId: S.layout, log: S.fx, clock: audioNow, look: store.hands.look, mode: store.hands.mode, label: $('finger'),
+          layoutId: S.layout, format: S.fmt, log: S.fx, clock: audioNow, look: store.hands.look, mode: store.hands.mode, label: $('finger'),
           onSlow: () => onSlow3d(), guardFps: !window.DD_HANDS_NO_GUARD,
         });
         // durante il caricamento si può essere tornati alla piatta, aver cambiato tastiera, modo o aspetto
         const late = hands3dBlock();
         if (!wants3d() || late) { inst.destroy(); inst = null; if (late) H3.block = late; document.body.dataset.hands = '2d'; return; }
         inst.setLayout(S.layout);
+        inst.setFormat(S.fmt);
         inst.setPaused(!!(S.run && S.run.paused));      // in pausa: solo l'indicazione, nessuna dimostrazione
         inst.setMode(store.hands.mode);
         if (store.hands.look) inst.setLook(store.hands.look);
@@ -1697,6 +1734,7 @@
     if (e.key !== 'CapsLock') checkCaps(e);
     else setTimeout(() => checkCaps(e), 0);
     if (S.intro.open) { introKey(e); return; }
+    if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) detectLayout(e);
     if (e.repeat && e.key.length === 1) { if (document.activeElement === catcher || !(document.activeElement && document.activeElement.closest('input, select'))) e.preventDefault(); return; }
     if (!e.repeat) keyDown(e);
     wakeAudio();
@@ -1916,6 +1954,7 @@
     if (document.body.dataset.view === 'catalog') openSongs(false);
     if (!confirmed && !D.availability(S.song, id).ok) { askLayout(id); return; }
     closeAsk();
+    $('kb-detect').classList.add('hidden');
     S.layout = id;
     store.setLayout(id);
     stopPreview();
@@ -1942,6 +1981,7 @@
   }
   let askFocus = null;
   function askLayout(id) {
+    $('kb-detect').classList.add('hidden');
     const g = replacementFor(id);
     const box = $('kb-ask');
     box.dataset.layout = id;
@@ -1967,6 +2007,33 @@
     if (S.run && S.run.paused) $('btn-resume').focus(); else if (askFocus && askFocus.isConnected) askFocus.focus(); else focusCatcher();
   });
   document.querySelectorAll('.kb-layout [data-layout]').forEach((b) => b.addEventListener('click', () => setLayout(b.dataset.layout)));
+  $('kb-size').addEventListener('change', (e) => setFormat({ size: e.target.value }));
+  $('kb-std').addEventListener('change', (e) => setFormat({ std: e.target.value }));
+  // la disposizione dal tasto a destra della L (ò = italiana, ; = US): si propone il cambio, mai forzato
+  const DETECT = { said: new Set() };
+  function detectLayout(e) {
+    if (window.DD_DETECT_OFF) return;             // test: Playwright scrive come una tastiera US
+    // durante una composizione o con un tasto morto in attesa il segno è provvisorio: niente proposta (e niente segnalazione consumata)
+    if (e.isComposing || composing || S.dead) return;
+    const id = FMT.layoutFromKey(e.code, e.key);
+    if (!id || id === S.layout || DETECT.said.has(id) || !$('kb-ask').classList.contains('hidden')) return;
+    DETECT.said.add(id);
+    const box = $('kb-detect');
+    box.dataset.layout = id;
+    $('kb-detect-text').textContent = `Il tasto a destra della L ha scritto «${e.key}»: la tua tastiera sembra ${id === 'it' ? 'italiana' : 'US International'}.`;
+    $('kb-detect-yes').textContent = `Passa alla tastiera ${D.LAYOUT_NAMES[id]}`;
+    $('kb-detect-no').textContent = `Resta sulla ${D.LAYOUT_NAMES[S.layout]}`;
+    box.classList.remove('hidden');
+  }
+  const closeDetect = () => $('kb-detect').classList.add('hidden');
+  $('kb-detect-yes').addEventListener('click', () => {
+    const id = $('kb-detect').dataset.layout;
+    closeDetect();
+    setLayout(id);
+    // brano che non si suona con la tastiera nuova: setLayout apre la domanda e il fuoco resta lì
+    if ($('kb-ask').classList.contains('hidden')) focusCatcher();
+  });
+  $('kb-detect-no').addEventListener('click', () => { closeDetect(); focusCatcher(); });
 
   // ---------- Brani: segno del genere, due misure, catalogo per percorso e generi ----------
   // Segni dei generi: forme semplici a tratto, stesso spessore delle altre icone

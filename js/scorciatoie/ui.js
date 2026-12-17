@@ -17,6 +17,9 @@
  * dopo Taglia si rimette la parola con Incolla (S.after, «Vai avanti senza incollare»).
  * I passi dal vivo contano solo con il fuoco nel campo di prova; le ripetizioni di una scorciatoia fermata restano
  * fermate finché il tasto non torna su (S.hold).
+ * Formato della tastiera (js/formati.js, chiave comune dieciDita.tastiera.v1, mai scritta con ?prova=1): tastiera
+ * disegnata e 3D nella forma scelta; un tasto che il formato non ha si mostra come Fn + un altro tasto (riga #sc-fnnote) e
+ * sulla tastiera disegnata si suona agganciando Fn. Dal vivo non cambia niente: al browser arriva il tasto vero.
  * Per i test: window.DDScApp; window.DD_HANDS_FORCE = '2d' | '3d', DD_HANDS_NO_GUARD, DD_SC_PLATFORM = 'pc' | 'mac',
  * DD_SC_DETECTED = 'pc' | 'mac' (sistema rilevato), DD_SC_FAST (attese brevi), DD_SC_LOG (registro dei messaggi in S.said).
  */
@@ -45,7 +48,10 @@
     try { const s = JSON.parse(localStorage.getItem('dieciDita.suona.v2') || 'null'); return s && (s.layout === 'us' || s.layout === 'it') ? s.layout : null; } catch (e) { return null; }
   }
 
+  const FMT = KB.Formati;
+  const fmtStorage = (() => { try { return window.localStorage; } catch (e) { return null; } })();
   const S = {
+    fmt: FMT.load(fmtStorage),
     view: 'levels',
     platform: window.DD_SC_PLATFORM || store.data.platform || D.detectPlatform(navigator),
     layout: store.data.layout || suonaLayout() || 'it',
@@ -72,6 +78,8 @@
     said: [],                // test (window.DD_SC_LOG): messaggi di stato in ordine
   };
   const audio = new D.Accordi();
+  /** Geometria della tastiera scelta: formato, caratteri e sistema. */
+  const geo = () => FMT.geometry(S.fmt.size, S.fmt.std, S.layout, S.platform);
   let hands = null;          // mani 3D (HandsSc) o null
 
   // ---------- intestazione ----------
@@ -117,12 +125,57 @@
   document.querySelectorAll('[data-layout]').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.layout === S.layout) return;
     S.layout = b.dataset.layout; store.set({ layout: S.layout });
+    $('kb-detect').classList.add('hidden');
     if (hands) hands.setLayout(S.layout);
     renderTools(); buildKeyboard();
     // durante l'attesa dopo un passo giusto (o dopo Taglia, che aspetta Incolla) il passo dopo non si prepara ora:
     // ci pensa la fine dell'attesa, già con la tastiera nuova
     if (S.view === 'play') { if (!S.busy) renderStep(); } else renderLevels();
   }));
+  function renderFormat() {
+    const size = $('kb-size'), std = $('kb-std');
+    if (!size.options.length) {
+      // etichette corte: l'intestazione resta su una riga; la spiegazione sta nel title
+      for (const f of FMT.SIZES) size.add(new Option(f.name, f.id));
+      for (const f of FMT.STDS) std.add(new Option(f.name, f.id));
+    }
+    size.value = S.fmt.size; std.value = S.fmt.std;
+    size.title = (FMT.SIZES.find((f) => f.id === S.fmt.size) || {}).desc || '';
+    std.title = (FMT.STDS.find((f) => f.id === S.fmt.std) || {}).desc || '';
+  }
+  function setFormat(next) {
+    S.fmt = FMT.clean({ ...S.fmt, ...next });
+    FMT.save(fmtStorage, S.fmt, { prova: PROVA });
+    // la tastiera disegnata si rifà: un Fn agganciato potrebbe non esserci più (e nessuno potrebbe sganciarlo)
+    S.latched.clear();
+    audio.releaseBass();
+    if (hands) hands.setFormat(S.fmt);
+    renderFormat(); buildKeyboard();
+    if (S.view === 'play') { if (!S.busy) renderStep(); } else renderLevels();
+  }
+  $('kb-size').addEventListener('change', (e) => setFormat({ size: e.target.value }));
+  $('kb-std').addEventListener('change', (e) => setFormat({ std: e.target.value }));
+  // la disposizione dal tasto a destra della L (ò = italiana, ; = US): si propone il cambio, mai forzato
+  const detectSaid = new Set();
+  function detectLayout(e) {
+    if (window.DD_DETECT_OFF) return;             // test: Playwright scrive come una tastiera US
+    const id = FMT.layoutFromKey(e.code, e.key);
+    if (!id || id === S.layout || detectSaid.has(id)) return;
+    detectSaid.add(id);
+    $('kb-detect').dataset.layout = id;
+    $('kb-detect-text').textContent = `Il tasto a destra della L ha scritto «${e.key}»: la tua tastiera sembra ${id === 'it' ? 'italiana' : 'US International'}.`;
+    $('kb-detect-yes').textContent = id === 'it' ? 'Passa alla tastiera italiana' : 'Passa alla US International';
+    $('kb-detect-no').textContent = S.layout === 'it' ? 'Resta sulla italiana' : 'Resta sulla US International';
+    $('kb-detect').classList.remove('hidden');
+  }
+  $('kb-detect-yes').addEventListener('mousedown', (e) => e.preventDefault());
+  $('kb-detect-no').addEventListener('mousedown', (e) => e.preventDefault());
+  $('kb-detect-yes').addEventListener('click', () => {
+    $('kb-detect').classList.add('hidden');
+    const b = document.querySelector(`[data-layout="${$('kb-detect').dataset.layout}"]`);
+    if (b) b.click();
+  });
+  $('kb-detect-no').addEventListener('click', () => $('kb-detect').classList.add('hidden'));
   $('btn-mute').addEventListener('click', () => {
     audio.setMuted(!audio.muted);
     $('btn-mute').setAttribute('aria-pressed', String(audio.muted));
@@ -177,7 +230,7 @@
   });
 
   // ---------- tastiera disegnata ----------
-  const MOD_OF_CODE = { ControlLeft: 'Control', ControlRight: 'Control', ShiftLeft: 'Shift', ShiftRight: 'Shift', AltLeft: 'Alt', MetaLeft: 'Meta', MetaRight: 'Meta' };
+  const MOD_OF_CODE = { ControlLeft: 'Control', ControlRight: 'Control', ShiftLeft: 'Shift', ShiftRight: 'Shift', AltLeft: 'Alt', MetaLeft: 'Meta', MetaRight: 'Meta', Fn: 'Fn' };
   const WORD = { '⇥': 'Tab', '⇪': 'Bloc Maiusc', '⇧': 'Maiusc', '↵': 'Invio', '⌫': '⌫' };
   function keyText(key) {
     if (key.mod) return WORD[key.label] || key.label;
@@ -187,45 +240,29 @@
   }
   function buildKeyboard() {
     const kb = $('fake-kb');
-    const lay = KB.LAYOUTS[S.layout];
-    const X = KB.EXTRA_KEYS;
-    const keys = [];
-    const add = (code, text, f, x, y, w = 1, extra = {}) => keys.push({ code, text, f, x, y, w, ...extra });
-    const fnX = [0, 2, 3, 4, 5, 6.5, 7.5, 8.5, 9.5, 11, 12, 13, 14];
-    X.fn.forEach((k, i) => add(k.code, k.label, k.f, fnX[i], 0));
-    for (let r = 0; r < 4; r++) {
-      let x = 0;
-      const row = lay.rows[r];
-      const total = row.reduce((s, k) => s + k.w, 0);
-      row.forEach((k, c) => {
-        let w = k.w;
-        if (c === row.length - 1 && total < 15 && r === 3) w += 15 - total;
-        add(KB.codeAt(lay, r, c), keyText(k), k.f, x, r + 1.25, w, { small: !k.mod && k.s !== k.k && !/^[a-z]$/.test(k.k) ? k.s : '' });
-        x += w;
-      });
-      if (r === 2 && total < 15) add('', '', null, x, r + 1.25, 15 - total, { ghost: true });
-    }
-    let x = 0;
-    for (const k of X.bottom[S.platform]) { add(k.code, k.code === 'Space' ? '' : k.label, k.f, x, 5.25, k.w); x += k.w; }
-    X.nav.forEach((row, r) => row.forEach((k, c) => add(k.code, k.label, k.f, 15.5 + c, r + 1.25)));
-    X.arrows.forEach((row, r) => row.forEach((k, c) => { if (k) add(k.code, k.label, k.f, 15.5 + c, r + 4.25); }));
+    const g = geo();
     kb.innerHTML = '';
-    for (const k of keys) {
-      const el = document.createElement(k.ghost ? 'span' : 'button');
-      el.className = 'k' + (k.ghost ? ' k-ghost' : '') + (MOD_OF_CODE[k.code] ? ' k-mod' : '') + (k.text.length > 4 || (k.text.length === 4 && k.text !== 'Ctrl') ? ' k-long' : '');
-      el.style.setProperty('--x', k.x); el.style.setProperty('--y', k.y); el.style.setProperty('--w', k.w);
-      el.dataset.cx = k.x + k.w / 2; el.dataset.cy = k.y;
-      if (k.f) el.dataset.f = k.f;
-      if (!k.ghost) {
-        el.type = 'button';
-        el.dataset.code = k.code;
-        const name = k.code === 'Space' ? 'Spazio' : MOD_OF_CODE[k.code] ? D.parts({ mods: [MOD_OF_CODE[k.code]], key: 'x' }, S.platform)[0].text : k.text;
-        el.setAttribute('aria-label', name || k.code);
-        el.innerHTML = k.small ? `<small>${k.small}</small><span>${k.text}</span>` : `<span>${k.text}</span>`;
-      } else el.setAttribute('aria-hidden', 'true');
+    for (const e of g.keys) {
+      const k = e.key;
+      const text = k.mod ? (e.label !== undefined && !k.deco ? (WORD[e.label] || e.label) : e.label || '') : keyText(k);
+      const small = !k.mod && k.s !== k.k && !/^[a-z]$/.test(k.k) ? k.s : '';
+      const el = document.createElement('button');
+      el.className = 'k' + (MOD_OF_CODE[e.code] ? ' k-mod' : '') + (text.length > 4 || (text.length === 4 && text !== 'Ctrl') ? ' k-long' : '') + (e.shape ? ' ' + e.shape : '');
+      el.style.setProperty('--x', e.x); el.style.setProperty('--y', e.y); el.style.setProperty('--w', e.w);
+      if (e.h !== 1) el.style.setProperty('--h', e.h);
+      el.dataset.cx = e.x + e.w / 2; el.dataset.cy = e.y;
+      if (e.f) el.dataset.f = e.f;
+      el.type = 'button';
+      el.dataset.code = e.code;
+      const mod = MOD_OF_CODE[e.code];
+      const name = e.code === 'Space' ? 'Spazio' : mod === 'Fn' ? 'Fn' : mod ? D.parts({ mods: [mod], key: 'x' }, S.platform)[0].text : text;
+      el.setAttribute('aria-label', name || e.code);
+      el.innerHTML = small ? `<small>${small}</small><span>${text}</span>` : `<span>${text}</span>`;
       kb.appendChild(el);
     }
-    kb.style.setProperty('--cols', 18.5);
+    kb.style.setProperty('--kw', g.width);
+    kb.style.setProperty('--kh', g.height);
+    kb.dataset.format = `${g.size}-${g.std}`;
     renderKeyboardState();
   }
   /** Tasti accesi (la presa del passo), agganciati (modificatori cliccati) e modo della tastiera. */
@@ -236,7 +273,7 @@
     kb.dataset.mode = sim ? 'sim' : 'show';
     kb.setAttribute('aria-label', sim ? 'Tastiera disegnata: clic sui tasti per suonare la scorciatoia' : 'Tastiera disegnata: mostra i tasti della scorciatoia');
     const show = st && (st.pass === 1 || S.shown);
-    const fs = st && show ? D.fingersFor(D.comboFor(D.byId(st.id), S.platform), S.platform, S.layout) : [];
+    const fs = st && show ? D.fingersFor(D.comboFor(D.byId(st.id), S.platform), S.platform, S.layout, geo()) : [];
     const lit = new Map(fs.map((f) => [f.code, f]));
     // una sola fermata Tab: il tasto scelto con le frecce, o il primo della presa, o Esc
     const codes = [...kb.querySelectorAll('button.k')].map((b) => b.dataset.code);
@@ -296,9 +333,8 @@
     }
     const got = [...S.latched];
     S.latched.clear();
-    const ok = D.combosFor(sc, S.platform).some((c) => D.keyCode(c.key, S.layout) === b.dataset.code
-      && c.mods.length === got.length && c.mods.every((m) => got.includes(m)));
-    const pressed = { mods: got, key: keyOfCode(b.dataset.code) };
+    const ok = D.simMatch(sc, S.platform, S.layout, geo(), got, b.dataset.code);
+    const pressed = { mods: got.filter((m) => m !== 'Fn'), key: keyOfCode(b.dataset.code) };
     if (ok) success('click'); else mistake(pressed);
     renderKeyboardState();
   });
@@ -328,8 +364,8 @@
     renderStep();
   }
   function comboHtml(combo) {
-    const ps = D.parts(combo, S.platform);
-    return ps.map((p, i) => `<kbd class="${p.kind}${p.kind === 'mod' ? ' bass' : ' note'}">${p.symbol ? `<i aria-hidden="true">${p.symbol}</i>` : ''}${p.text}</kbd>${i < ps.length - 1 ? '<span class="plus" aria-hidden="true">+</span>' : ''}`).join('');
+    const ps = D.parts(combo, S.platform, geo());
+    return ps.map((p, i) => `<kbd class="${p.kind}${p.kind === 'mod' ? ' bass' : ' note'}${p.fn ? ' fn' : ''}"${p.stands ? ` title="al posto di ${p.stands}"` : ''}>${p.symbol ? `<i aria-hidden="true">${p.symbol}</i>` : ''}${p.text}${p.stands ? `<small class="stands"> (${p.stands})</small>` : ''}</kbd>${i < ps.length - 1 ? '<span class="plus" aria-hidden="true">+</span>' : ''}`).join('');
   }
   const T = (sc, field) => D.textFor(sc, field, S.platform);
   /** Combinazione, dita e consiglio in vista, oppure nascosti (a memoria): nascosti non stanno nemmeno nella pagina. */
@@ -339,14 +375,17 @@
     const c = $('sc-combo');
     if (S.shown) {
       c.innerHTML = comboHtml(combo);
-      c.setAttribute('aria-label', 'Combinazione: ' + D.label(combo, S.platform));
-      $('sc-fingers').textContent = D.fingerText(combo, S.platform, S.layout) + '.';
-      $('sc-tip').textContent = T(sc, 'tip');
+      c.setAttribute('aria-label', 'Combinazione: ' + D.label(combo, S.platform, geo()));
+      $('sc-fingers').textContent = D.fingerText(combo, S.platform, S.layout, geo()) + '.';
+      $('sc-fnnote').textContent = D.fnNote(combo, geo(), S.layout);
+      // il consiglio scritto pensa alla tastiera completa: se il formato cambia tasto o dito, resta la riga delle dita
+      $('sc-tip').textContent = D.tipFits(combo, S.platform, S.layout, geo()) ? T(sc, 'tip') : '';
       $('sc-warn-text').textContent = T(sc, 'warn');
     } else {
       c.innerHTML = '<kbd class="note">?</kbd>';
       c.setAttribute('aria-label', 'Combinazione nascosta: prova a ricordarla');
       $('sc-fingers').textContent = '';
+      $('sc-fnnote').textContent = '';
       $('sc-tip').textContent = 'Prova a ricordarla. Se non ti viene, «Mostra la combinazione»: il passo non conterà come «a memoria».';
       // l'avvertenza nomina i tasti: a memoria resta in vista ma generica finché la combinazione è nascosta
       $('sc-warn-text').textContent = T(sc, 'warn') ? 'Questa combinazione chiude qualcosa. Il perché, con i tasti, lo leggi quando la combinazione è in vista.' : '';
@@ -389,7 +428,7 @@
     if (sim) {
       $('field-wrap').classList.add('hidden');
       const why = st.demoted ? '' : sc.risk === 'high' ? 'nel browser chiuderebbe davvero' : sc.level === 'sistema' ? 'il sistema la riceve prima del browser' : 'una pagina non può fermarla';
-      $('sc-task').textContent = `Fai clic sulla tastiera disegnata qui sotto, un tasto alla volta: prima ${combo.mods.length ? 'i tasti del basso, poi ' : ''}l’ultimo tasto.${why ? ` Sulla tastiera vera no: ${why}.` : ''}`;
+      $('sc-task').textContent = `Fai clic sulla tastiera disegnata qui sotto, un tasto alla volta: prima ${combo.mods.length || D.fnSub(combo, geo(), S.layout) ? 'i tasti del basso, poi ' : ''}l’ultimo tasto.${why ? ` Sulla tastiera vera no: ${why}.` : ''}`;
       $('kb-note').textContent = 'Clic sui tasti (o frecce e Invio): Ctrl, Maiusc, Alt e gli altri restano agganciati finché non premi l’ultimo tasto.';
     } else {
       $('field-wrap').classList.remove('hidden');
@@ -552,7 +591,13 @@
   });
 
   // ---------- tasti veri ----------
+  // tasto morto o composizione in corso: il tasto a destra della L può dare un segno provvisorio, non vale come prova
+  let deadPending = false;
+  document.addEventListener('compositionend', () => { deadPending = false; }, true);
   function onKeyDown(e) {
+    if (e.key === 'Dead') deadPending = true;
+    else if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && !deadPending) detectLayout(e);
+    else if (!e.isComposing && e.key !== 'Shift') deadPending = false;
     // ripetizioni di una scorciatoia dal vivo appena fermata: fermate fino al rilascio, anche a giro finito
     if (S.hold && e.repeat) {
       const got = D.eventCombo(e, S.platform);
@@ -664,7 +709,7 @@
     S.session.err(combo ? D.label(combo, S.platform) : '');
     audio.releaseBass();
     const what = combo ? D.label(combo, S.platform) : 'un’altra combinazione';
-    const right = D.label(D.comboFor(sc, S.platform), S.platform);
+    const right = D.label(D.comboFor(sc, S.platform), S.platform, st.practice === 'sim' ? geo() : null);
     status(st.practice === 'sim'
       ? `Solo sulla tastiera disegnata: fai clic su ${right}. Hai suonato ${what}: non è «${sc.label}».`
       : `Hai suonato ${what}: non è «${sc.label}». Riprova: ${right}.`, 'err');
@@ -750,11 +795,12 @@
       try {
         if (!D.HandsSc) await import(new URL('js/scorciatoie/mani.js', document.baseURI).href);
         const h = await D.HandsSc.create($('hands3d'), {
-          layoutId: S.layout, platform: S.platform, log: [], clock: () => null, mode: 'specchio',
+          layoutId: S.layout, platform: S.platform, format: S.fmt, log: [], clock: () => null, mode: 'specchio',
           onSlow: () => { H3.block = 'slow'; unmountHands(); }, guardFps: !window.DD_HANDS_NO_GUARD,
         });
         if (handsBlock()) { h.destroy(); return; }
         h.setLayout(S.layout);
+        h.setFormat(S.fmt);
         h.setCharm(null);
         hands = h;
         if (S.view === 'play') guideHands(true);
@@ -782,7 +828,7 @@
   });
   /** Pressioni per le mani 3D: { id: codice fisico, finger, f3, role }. */
   function presses(st, all) {
-    const fs = D.fingersFor(D.comboFor(D.byId(st.id), S.platform), S.platform, S.layout);
+    const fs = D.fingersFor(D.comboFor(D.byId(st.id), S.platform), S.platform, S.layout, geo());
     return fs.filter((f) => all || f).map((f) => ({ id: f.code, finger: f.finger, f3: f.f3, role: f.role }));
   }
   /** Le dita della presa si preparano sopra i tasti; nei passi simulati guidati le mani mostrano la presa da sole. */
@@ -794,11 +840,12 @@
     hands.suggest(ps, '');
     if (fresh && st.practice === 'sim' && st.pass === 1 && !reducedMotion()) setTimeout(() => { if (S.session && S.session.step === st && hands) hands.chord(ps); }, 450);
     const missing = ps.length - hands.resolvable(ps).length;
-    $('stage-why').textContent = missing ? 'Frecce, Home e Fine non sono sulla tastiera 3D: guarda la tastiera disegnata qui sotto.' : '';
+    $('stage-why').textContent = missing ? 'Questo tasto non è sulla tastiera 3D: guarda la tastiera disegnata qui sotto.' : '';
   }
 
   // ---------- avvio ----------
   renderTools();
+  renderFormat();
   buildKeyboard();
   renderLevels();
   setView('levels');

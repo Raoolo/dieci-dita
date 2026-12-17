@@ -387,6 +387,8 @@ body[data-drag="on"] .score, .score:active { cursor: grabbing; }
   background: var(--night-2); color: var(--text); border: 1px solid var(--brass-deep); border-radius: 14px; box-shadow: 0 18px 40px -16px #000c;
 }
 .ask p { margin: 0 0 .5rem; }
+/* proposta della disposizione: in basso, così non copre mai la domanda sul brano né la striscia */
+#kb-detect { top: auto; bottom: 1rem; }
 .ask-title { font-weight: 700; }
 .ask-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .7rem; }
 .veil p { margin: 0; }
@@ -432,8 +434,17 @@ body[data-drag="on"] .score, .score:active { cursor: grabbing; }
   position: relative; background: linear-gradient(180deg, #2a222f, var(--case)); border-radius: 18px; padding: clamp(6px, 1.2vw, 14px);
   box-shadow: 0 28px 50px -24px #000d, 0 1px 0 #ffffff14 inset; user-select: none; -webkit-user-select: none; touch-action: manipulation;
 }
-.kb-row { display: grid; grid-template-columns: repeat(60, minmax(0, 1fr)); }
-.key { position: relative; padding: clamp(2px, .35vw, 4px); height: clamp(40px, 6.4vw, 62px); }
+/* griglia a quarti di tasto nel formato scelto (js/formati.js): --cols/--rows quarti, --kw larghezza e --rows-u file in
+   tasti. --kh è l'altezza di un tasto con 5 file: con più file i tasti si abbassano (la tastiera resta alta uguale) e i
+   formati larghi (100%) si abbassano ancora perché il tasto non sia più alto che largo */
+.keyboard {
+  --kh: clamp(40px, 6.4vw, 62px);
+  --key-h: min(var(--kh) * 5 / var(--rows-u, 5), (100cqw - 28px) / var(--kw, 15) * .92);
+  display: grid; grid-template-columns: repeat(var(--cols, 60), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 20), calc(var(--key-h) / 4));
+}
+.key { position: relative; padding: clamp(2px, .35vw, 4px); }
+/* Invio ISO a L: due file, la parte bassa più stretta (1,25 su 1,5) */
+.key.iso-enter .cap { clip-path: polygon(0 0, 100% 0, 100% 100%, 16.7% 100%, 16.7% 52%, 0 52%); }
 .cap {
   position: absolute; inset: clamp(2px, .35vw, 4px); display: grid; place-items: start center; padding-top: .28em; border-radius: 8px;
   background: linear-gradient(180deg, var(--cap-top), var(--cap)); color: var(--cap-text);
@@ -466,7 +477,7 @@ body[data-drag="on"] .score, .score:active { cursor: grabbing; }
 
 
 /* indicatore sulla tastiera: piccolo, in basso nel tasto, sotto la lettera */
-.kb-wrap { position: relative; }
+.kb-wrap { position: relative; container-type: inline-size; }
 .kbdot { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; opacity: 0; transition: opacity .12s; }
 .kbdot.on { opacity: 1; }
 .kbdot-dot { fill: var(--fc, var(--brass)); stroke: #1b141f; stroke-width: 1.5; }
@@ -551,7 +562,10 @@ body[data-state="done"] .instrument { opacity: .45; }
   .ph-name { white-space: nowrap; }
   .tempo { flex-wrap: wrap; row-gap: .2rem; }
   .presets button { padding: .35rem .45rem; }
-  .key { height: 38px; }
+  /* al telefono si suona toccando: tasti alti 38 px in ogni formato, anche se stretti; la fila F (che non scrive) non
+     si disegna, così la tastiera resta alta come prima (--rows-phone lo prepara buildKeyboard) */
+  .keyboard { --kh: 38px; --key-h: var(--kh); grid-template-rows: var(--rows-phone); }
+  .keyboard .key[data-block="fn"] { display: none; }
   .kb-layout-label { display: none; }
   #btn-guide span { display: none; }
   .kb-layout { margin-left: auto; }
@@ -579,7 +593,7 @@ body[data-state="done"] .instrument { opacity: .45; }
   .status { margin: .25rem .2rem .25rem; min-height: 1.5em; font-size: 1rem; }
   .controls .ghost, .controls .primary { padding: .42rem .75rem; }
   .instrument { margin-top: .45rem; }
-  .key { height: 38px; }
+  .keyboard { --kh: 38px; }
   .cap { font-size: .92rem; padding-top: .02em; }
   .credits { margin-top: .6rem; }
   .cat-head { padding: .45rem 0 .55rem; }
@@ -600,6 +614,13 @@ body[data-state="done"] .instrument { opacity: .45; }
 .key.two .cap .up { font-size: .85em; }
 .key.mod .cap { place-items: center; padding: 0; gap: .25em; grid-auto-flow: column; font-size: clamp(.5rem, .9vw, .74rem); font-weight: 600; color: #e3d9e6; }
 .key.mod .cap .sym { font-size: 1.35em; }
+/* tasti bassi (formati con più file o larghi): le scritte seguono l'altezza del tasto */
+.keyboard .key .cap { font-size: min(1.15rem, calc(var(--key-h) * .4)); line-height: 1.1; }
+.keyboard .key.two .cap { font-size: min(.9rem, calc(var(--key-h) * .3)); }
+.keyboard .key.mod .cap { font-size: min(.74rem, calc(var(--key-h) * .3)); line-height: 1.05; text-align: center; }
+.key.mod .sym:not(:empty) + .word { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* modificatori stretti (Maiusc ISO) o formati larghi: solo il simbolo */
+.key.mod[data-narrow] .sym:not(:empty) + .word, .keyboard[data-wide] .key.mod .sym:not(:empty) + .word { display: none; }
 .keyboard .key.mod[data-finger] .cap { background: linear-gradient(180deg, color-mix(in oklab, var(--fc) 30%, var(--cap-top)), color-mix(in oklab, var(--fc) 22%, var(--cap))); }
 .keyboard .key.mod.is-on .cap { background: var(--fc); color: #1b141f; }
 .keyboard .key.mod.is-warn .cap { background: #5a2433; color: #ffd9df; box-shadow: 0 0 0 2px var(--err); }
@@ -663,9 +684,10 @@ body[data-state="done"] .instrument { opacity: .45; }
 .intro-sample b[data-finger="lm"], .intro-sample b[data-finger="rm"] { color: var(--fi-m); }
 .intro-sample b[data-finger="li"] { color: var(--fi-li); }
 .intro-sample b[data-finger="ri"] { color: var(--fi-ri); }
-.intro-kb { margin: .4rem 0 .8rem; pointer-events: none; }
+.intro-kb { margin: .4rem 0 .8rem; pointer-events: none; container-type: inline-size; }
 .intro-kb .keyboard { padding: 6px; border-radius: 12px; }
-.intro-kb .key { height: clamp(24px, 4vw, 36px); padding: 2px; }
+.intro-kb .keyboard { --kh: clamp(24px, 4vw, 36px); }
+.intro-kb .key { padding: 2px; }
 .intro-kb .cap { inset: 2px; font-size: clamp(.55rem, 1.2vw, .8rem); border-radius: 5px; }
 .intro-kb .key.mod .cap .word { display: none; }
 /* scheda 1: colori pieni su tutti i tasti */
@@ -698,7 +720,7 @@ body[data-state="done"] .instrument { opacity: .45; }
 @media (min-width: 1500px) {
   main { max-width: 1340px; }
   .picto-box { width: 230px; }
-  .key { height: 56px; }
+  .keyboard { --kh: 56px; }
 }
 .scope-all { white-space: nowrap; }
 .phrases { position: relative; }
@@ -1055,6 +1077,7 @@ body[data-stage="popolare"] .stand::after { top: auto; height: 7px; background: 
 .settings .modes { margin: 0; flex-wrap: wrap; }
 .settings .mode-note { flex: 1 1 100%; margin: 0; }
 .settings .mode-note:empty { display: none; }
+.kb-format select { font: inherit; font-size: .85rem; color: var(--text); background: var(--night); border: 1px solid var(--line); border-radius: 8px; padding: .2rem .35rem; }
 .tempo-now { flex: none; }
 @media (min-width: 721px) {
   main > .head { flex-wrap: nowrap; align-items: center; gap: 1rem; margin-bottom: .45rem; }
@@ -1114,7 +1137,7 @@ body[data-fs] #play > .desk { grid-row: 2; grid-column: 1 / -1; min-height: 0; d
 body[data-fs] #play .stand { flex: none; }
 body[data-fs] #play .instrument { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: safe center; }
 body[data-fs] #play .hands3d { flex: 1 1 auto; height: auto; min-height: 0; }
-body[data-fs] #play .key { height: clamp(40px, 8.5vh, 88px); }
+body[data-fs] #play .keyboard { --kh: clamp(40px, 8.5vh, 88px); }
 body[data-fs] .settings, body[data-fs] .hands-panel { display: none !important; }
 body[data-fs] .toolbar > :not(.fs-title, .run-actions, .tempo-now, #btn-full) { display: none; }
 body[data-fs] .fs-title { display: block; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

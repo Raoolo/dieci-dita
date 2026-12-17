@@ -52,6 +52,15 @@
     </div>
   </div>
 
+  <!-- la tastiera fisica sembra di un'altra disposizione (tasto a destra della L): si propone il cambio, non modale -->
+  <div id="kb-detect" class="ask hidden" role="alertdialog" aria-modal="false" aria-describedby="kb-detect-text">
+    <p id="kb-detect-text"></p>
+    <div class="ask-actions">
+      <button id="kb-detect-yes" class="primary"></button>
+      <button id="kb-detect-no" class="ghost"></button>
+    </div>
+  </div>
+
   <p class="phone-note">Per suonare serve una tastiera fisica. Al telefono puoi ascoltare i brani e guardare quali dita li suonano.</p>
 
   <main>
@@ -152,6 +161,11 @@
             <button id="preset-rec" type="button" class="preset" aria-pressed="false"></button>
             <button id="preset-goal" type="button" class="preset" aria-pressed="false"></button>
           </span>
+        </span>
+        <span class="set-group kb-format">
+          <label class="set-label" for="kb-size">Forma</label>
+          <select id="kb-size"></select>
+          <select id="kb-std" aria-label="Tipo di Invio"></select>
         </span>
         <span class="modes" role="group" aria-label="Modi di gioco">
           <button id="btn-scroll" class="ghost toggle" aria-pressed="true" aria-describedby="mode-note">
@@ -315,6 +329,7 @@
 
   <script src="js/music.js"></script>
   <script src="js/layouts.js"></script>
+  <script src="js/formati.js"></script>
   <script src="js/suona/songs.js"></script>
   <script src="js/suona/metrics.js"></script>
   <script src="js/suona/core.js"></script>

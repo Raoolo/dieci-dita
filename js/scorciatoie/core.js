@@ -2,6 +2,9 @@
  *  - piattaforma: detectPlatform(navigator) → 'pc' | 'mac'
  *  - combinazioni: comboFor, combosFor, label, eventCombo, matches, isAltGr, isShortcutLike, shouldPrevent
  *  - dita e tasti: keyCode, modCode, fingersFor (chi preme cosa: mignolo su Ctrl, pollice su Alt e Cmd)
+ *  - formato (js/formati.js): parts, label, fingersFor, fingerText e simMatch accettano la geometria del formato scelto;
+ *    un tasto che quel formato non ha (F4 o le frecce sul 60%, Home sul 65%) diventa Fn + un altro tasto (fnSub).
+ *    I passi dal vivo non cambiano: Fn lo gestisce la tastiera, al browser arriva il tasto vero.
  *  - musica: chordFor (ogni scorciatoia del giro è un accordo; il livello Attenzione suona una dissonanza che si risolve)
  *  - giro e riepilogo: giro, Session, summaryText
  *  - progressi: emptyStore, cleanStore, recordRun (chiave dieciDita.scorciatoie.v1, scritta dalla UI)
@@ -10,6 +13,7 @@
   'use strict';
   const DATA = (root.DDSc && root.DDSc.SHORTCUTS) ? root.DDSc : require('./data.js');
   const KB = (root.DD && root.DD.LAYOUTS) ? root.DD : require('../layouts.js');
+  const FMT = (root.DD && root.DD.Formati) ? root.DD.Formati : require('../formati.js');
   const { SHORTCUTS, LEVELS } = DATA;
   const BY_ID = Object.fromEntries(SHORTCUTS.map((s) => [s.id, s]));
   const LEVEL_BY_ID = Object.fromEntries(LEVELS.map((l) => [l.id, l]));
@@ -137,15 +141,37 @@
     mac: { Control: 'control', Meta: 'cmd', Alt: 'option', Shift: 'maiusc' } };
   const MOD_SYMBOL = { Control: '⌃', Meta: '⌘', Alt: '⌥', Shift: '⇧' };
   function keyLabel(key) { return KEY_LABEL[key] || (key.length === 1 ? key.toUpperCase() : key); }
-  /** Parti della combinazione da mostrare: [{ kind: 'mod'|'key', text, symbol? }]. */
-  function parts(combo, platform) {
+  /**
+   * Parti della combinazione da mostrare: [{ kind: 'mod'|'key', text, symbol? }]. Con la geometria del formato (`geo`),
+   * un tasto assente diventa Fn + il tasto che lo sostituisce: { kind: 'key', text: 'J', stands: '←' }.
+   */
+  function parts(combo, platform, geo = null, layoutId = null) {
     if (!combo) return [];
     const mods = MOD_ORDER[platform].filter((m) => combo.mods.includes(m));
-    return [...mods.map((m) => ({ kind: 'mod', mod: m, text: MOD_NAME[platform][m], symbol: platform === 'mac' ? MOD_SYMBOL[m] : '' })),
-      { kind: 'key', key: combo.key, text: keyLabel(combo.key) }];
+    const out = mods.map((m) => ({ kind: 'mod', mod: m, text: MOD_NAME[platform][m], symbol: platform === 'mac' ? MOD_SYMBOL[m] : '' }));
+    const sub = fnSub(combo, geo, layoutId);
+    if (sub) {
+      out.push({ kind: 'mod', mod: 'Fn', text: platform === 'mac' ? 'fn' : 'Fn', symbol: '', fn: true });
+      out.push({ kind: 'key', key: combo.key, text: FMT.keyName(geo, sub.via), stands: keyLabel(combo.key) });
+      return out;
+    }
+    return [...out, { kind: 'key', key: combo.key, text: keyLabel(combo.key) }];
   }
-  /** «Ctrl + Maiusc + T», «cmd + Q». */
-  function label(combo, platform) { return parts(combo, platform).map((p) => p.text).join(' + '); }
+  /** «Ctrl + Maiusc + T», «cmd + Q», «Ctrl + Fn + J». */
+  function label(combo, platform, geo = null, layoutId = null) { return parts(combo, platform, geo, layoutId).map((p) => p.text).join(' + '); }
+  /** Il tasto finale manca sul formato: { code (quello che manca), via (codice del tasto da premere con Fn) }, o null. */
+  function fnSub(combo, geo, layoutId = null) {
+    if (!combo || !geo) return null;
+    const info = keyInfo(combo.key, layoutId || geo.layoutId);
+    if (!info) return null;
+    const r = FMT.fnFor(geo, info.code);
+    return r ? { code: info.code, via: r.via } : null;
+  }
+  /** Riga di spiegazione per il tasto assente (vuota se il formato ha tutti i tasti della combinazione). */
+  function fnNote(combo, geo, layoutId = null) {
+    const sub = fnSub(combo, geo, layoutId);
+    return sub ? FMT.fnText(geo, sub.code) : '';
+  }
 
   // ---------- tasti e dita ----------
   const MOD_CODE = { Control: 'ControlLeft', Alt: 'AltLeft', Shift: 'ShiftLeft', Meta: 'MetaLeft' };
@@ -182,7 +208,7 @@
    * Il tasto finale usa il suo dito; se quel dito è già su un modificatore passa al dito vicino verso il centro.
    * Ogni voce: { code, finger (come js/layouts.js, pollice = 'th'), f3 (dito delle mani 3D: lp…rp, lt, rt), role }.
    */
-  function fingersFor(combo, platform, layoutId) {
+  function fingersFor(combo, platform, layoutId, geo = null) {
     if (!combo) return [];
     const used = new Set();
     const out = [];
@@ -200,7 +226,22 @@
       else f3 = take(free('l', 'lp'));
       out.push({ code: MOD_CODE[m], mod: m, finger: f3[1] === 't' ? 'th' : f3, f3, role: 'mod' });
     }
-    const info = keyInfo(combo.key, layoutId);
+    let info = keyInfo(combo.key, layoutId);
+    const sub = fnSub(combo, geo, layoutId);
+    if (sub) {
+      // Fn: col pollice o il mignolo del suo lato (Fn a sinistra sulle tastiere Mac complete); il tasto con il suo dito
+      const fn = geo.at('Fn');
+      const side = fn.x + fn.w / 2 < 7.5 ? 'l' : 'r';
+      let f3 = fn.f === 'th' ? side + 't' : fn.f;
+      if (used.has(f3)) f3 = free(side, f3[1] === 't' ? side + 'p' : f3);
+      take(f3);
+      out.push({ code: 'Fn', mod: 'Fn', finger: f3[1] === 't' ? 'th' : f3, f3, role: 'mod' });
+      const v = geo.at(sub.via);
+      info = { code: sub.via, finger: v.f };
+    } else if (info && geo && geo.at(info.code)) {
+      // il dito del formato: sul 75% Home e Fine stanno nella colonna a destra (mignolo), sul TKL sopra le frecce (medio)
+      info = { ...info, finger: geo.at(info.code).f };
+    }
     if (info) {
       let f3 = info.finger;
       if (f3 === 'th') f3 = used.has('lt') ? 'rt' : 'rt';
@@ -210,14 +251,38 @@
     }
     return out;
   }
+  /**
+   * Il consiglio scritto (`tip`, pensato per la tastiera completa) vale su questo formato? No se il tasto finale passa da
+   * Fn o se il formato lo fa premere a un altro dito (Fine sul 75% è nella colonna a destra, non sopra le frecce).
+   */
+  function tipFits(combo, platform, layoutId, geo = null) {
+    if (!combo || !geo) return true;
+    if (fnSub(combo, geo, layoutId)) return false;
+    const info = keyInfo(combo.key, layoutId);
+    const e = info && geo.at(info.code);
+    return !e || e.f === info.finger;
+  }
   const FINGER_LONG = { lp: 'mignolo sinistro', lr: 'anulare sinistro', lm: 'medio sinistro', li: 'indice sinistro', lt: 'pollice sinistro',
     rt: 'pollice destro', ri: 'indice destro', rm: 'medio destro', rr: 'anulare destro', rp: 'mignolo destro' };
   /** «Mignolo sinistro su Ctrl, medio sinistro su C». */
-  function fingerText(combo, platform, layoutId) {
-    const ps = parts(combo, platform);
-    const fs = fingersFor(combo, platform, layoutId);
+  function fingerText(combo, platform, layoutId, geo = null) {
+    const ps = parts(combo, platform, geo, layoutId);
+    const fs = fingersFor(combo, platform, layoutId, geo);
     const txt = fs.map((f, i) => `${FINGER_LONG[f.f3]} su ${f.role === 'mod' ? ps.find((p) => p.mod === f.mod).text : ps[ps.length - 1].text}`).join(', ');
     return txt ? txt[0].toUpperCase() + txt.slice(1) : '';
+  }
+
+  /**
+   * Clic sulla tastiera disegnata: i modificatori agganciati (`mods`, anche 'Fn') e il tasto cliccato (`code`) suonano
+   * questa scorciatoia? Sul formato senza il tasto finale servono Fn agganciato e il tasto che lo sostituisce.
+   */
+  function simMatch(sc, platform, layoutId, geo, mods, code) {
+    return combosFor(sc, platform).some((c) => {
+      const sub = fnSub(c, geo, layoutId);
+      const want = sub ? [...c.mods, 'Fn'] : c.mods;
+      const key = sub ? sub.via : keyCode(c.key, layoutId);
+      return key === code && want.length === mods.length && want.every((m) => mods.includes(m));
+    });
   }
 
   // ---------- musica ----------
@@ -409,7 +474,7 @@
   const api = {
     detectPlatform, comboFor, combosFor, normKey, isAltGr, isOptionTyping, eventCombo, sameCombo, matches, isShortcutLike, findShortcut,
     shouldPrevent, practiceFor, mismatch, textFor,
-    parts, label, keyLabel, keyCode, modCode, keyInfo, fingersFor, fingerText, playable, CHORDS, chordFor, levelOf, shortcutsFor, giro,
+    parts, label, keyLabel, keyCode, modCode, keyInfo, fingersFor, fingerText, tipFits, playable, fnSub, fnNote, simMatch, CHORDS, chordFor, levelOf, shortcutsFor, giro,
     Session, summaryText, quote, describeChange, changeText, STORE_KEY, emptyStore, cleanStore, recordRun, byId: byIdOf, FINGER_LONG,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = { ...DATA, ...api };

@@ -30,6 +30,11 @@
         <button role="radio" data-layout="it" aria-checked="true">Italiana</button>
         <button role="radio" data-layout="us" aria-checked="false" aria-label="US International">US Intl</button>
       </div>
+      <div class="kb-format">
+        <label class="seg-label" for="kb-size">Formato</label>
+        <select id="kb-size"></select>
+        <select id="kb-std" aria-label="Tipo di Invio"></select>
+      </div>
       <button id="btn-mute" class="ghost" aria-pressed="false">
         <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-on"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9c1.3 1.6 1.3 4.4 0 6M19 6.5c2.6 3 2.6 8 0 11"/></svg>
         <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-off"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>
@@ -37,6 +42,13 @@
       </button>
     </div>
   </header>
+
+  <!-- la tastiera fisica sembra di un'altra disposizione (tasto a destra della L): si propone il cambio, mai forzato -->
+  <div id="kb-detect" class="detect hidden" role="status">
+    <p id="kb-detect-text"></p>
+    <button id="kb-detect-yes" class="primary" type="button"></button>
+    <button id="kb-detect-no" class="ghost" type="button"></button>
+  </div>
 
   <p class="phone-note">Le scorciatoie si fanno con una tastiera fisica. Al telefono puoi leggere i livelli e guardare quali dita le suonano.</p>
 
@@ -71,6 +83,7 @@
           <div id="sc-combo" class="combo"></div>
           <button id="btn-show" type="button" class="link-btn hidden">Mostra la combinazione</button>
           <p id="sc-fingers" class="fingers"></p>
+          <p id="sc-fnnote" class="fn-note"></p>
           <p id="sc-does" class="does"></p>
           <div id="sc-warn" class="warn hidden" role="note"><strong>Perché fare attenzione.</strong> <span id="sc-warn-text"></span></div>
           <div id="sc-mismatch" class="warn hidden" role="note"><strong>Perché solo sulla tastiera disegnata.</strong> <span id="sc-mismatch-text"></span></div>
@@ -127,6 +140,7 @@
   </main>
 
   <script src="js/layouts.js"></script>
+  <script src="js/formati.js"></script>
   <script src="js/suona/piano.js"></script>
   <script src="js/scorciatoie/data.js"></script>
   <script src="js/scorciatoie/core.js"></script>

@@ -91,7 +91,9 @@ let tempoForce = 'fisso';
 let listenForce = 'mio';
 // e il pannello Impostazioni aperto (i blocchi storici usano i suoi comandi); il blocco «schermo» prova il predefinito chiuso
 let settingsForce = 'open';
-const force2d = (target) => target.addInitScript(([t, l, st]) => { window.DD_HANDS_FORCE = '2d'; if (t) window.DD_TEMPO_FORCE = t; if (l) window.DD_LISTEN_FORCE = l; if (st) window.DD_SETTINGS_FORCE = st; }, [tempoForce, listenForce, settingsForce]);
+// DD_DETECT_OFF: Playwright scrive come una tastiera US (« ; » arriva dal tasto a destra della L), quindi la proposta
+// della disposizione comparirebbe a ogni punto e virgola; la prova tests/e2e-formati.mjs
+const force2d = (target) => target.addInitScript(([t, l, st]) => { window.DD_HANDS_FORCE = '2d'; window.DD_DETECT_OFF = true; if (t) window.DD_TEMPO_FORCE = t; if (l) window.DD_LISTEN_FORCE = l; if (st) window.DD_SETTINGS_FORCE = st; }, [tempoForce, listenForce, settingsForce]);
 const rawNewPage = browser.newPage.bind(browser), rawNewContext = browser.newContext.bind(browser);
 browser.newPage = async (o) => { const p = await rawNewPage(o); await force2d(p); return p; };
 browser.newContext = async (o) => { const c = await rawNewContext(o); await force2d(c); return c; };

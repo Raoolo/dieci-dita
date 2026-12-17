@@ -190,6 +190,28 @@ console.log('Avanti di una nota, ascolto, pausa e cambio brano');
   check(sync.same && sync.clockOk && sync.worst === 0, `ascolto: ${sync.n} note, ogni dito tocca il fondo del tasto all'istante della nota, orologio audio condiviso`);
   await page.waitForTimeout(900);
   await shot(page, '04-ascolto');
+  // cambio di formato durante l'ascolto: le mani restano sullo stesso calendario e sullo stesso orologio audio
+  const fmtSync = async (size) => {
+    await page.evaluate((size) => { const s = document.getElementById('kb-size'); s.value = size; s.dispatchEvent(new Event('change', { bubbles: true })); }, size);
+    return H(page, () => {
+      const p = DDSuonaApp.state.preview, h = DDSuonaApp.hands3d, tl = h.timeline;
+      if (!p || !tl) return { tl: !!tl, p: !!p };
+      const ev = p.events.map((e) => +e.t.toFixed(4));
+      const mains = tl.presses.filter((x) => !x.shift).map((x) => +x.tc.toFixed(4));
+      let worst = 0;
+      for (const x of tl.presses.filter((q) => !q.shift)) {
+        const tr = tl.tracks[x.f];
+        tr.at(x.tc);
+        if (tr.contactKey !== x.key || tr.depth < 0.8 || !h.kb.all.some((e) => e.key === x.key)) worst = 1;
+      }
+      return { tl: true, p: true, fmt: h.kb.format.size, same: JSON.stringify(ev) === JSON.stringify(mains), worst,
+        clockOk: Math.abs(tl.clock() - (DDSuonaApp.ctx.currentTime - p.t0)) < 0.02 };
+    });
+  };
+  for (const size of ['100', '75']) {
+    const fs2 = await fmtSync(size);
+    check(fs2.tl && fs2.fmt === size && fs2.same && fs2.worst === 0 && fs2.clockOk, `ascolto e cambio a ${size}%: mani ancora sul calendario dell'ascolto, tasti della tastiera nuova ${JSON.stringify(fs2)}`);
+  }
   await page.click('#btn-listen');
   check(await H(page, () => DDSuonaApp.hands3d.timeline === null), 'fine dell\'ascolto: le mani tornano a seguire te');
   // pausa: niente residui, dita a casa
