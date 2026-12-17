@@ -147,15 +147,17 @@
 
   const SONGS = [
     {
-      // Preparazione: solo F J D K e Spazio, quarti regolari, scala di Do vicina.
+      // Preparazione: solo F J D K e Spazio, quarti regolari, scala di Do vicina. Niente crome: al primo brano una
+      // raffica di note fitte fa correre lo scorrimento al doppio senza preavviso. La frase 3 sale al Sol e si ferma
+      // (sospesa), la 4 scende e chiude sul Do con una nota lunga.
       id: 'passi', title: 'Passi di casa', composer: 'Dieci Dita (originale)', style: 'classica',
-      bpm: 72, level: 1, focus: 'Indici e medi sulla fila di casa: F, J, D, K e lo Spazio',
+      bpm: 60, level: 1, focus: 'Indici e medi sulla fila di casa: F, J, D, K e lo Spazio',
       variant: 'estratto', beatsPerBar: 4, pickup: 0,
       phrases: [
         phrase('fjf jfj', 'C4:1 D4:1 E4:1 D4:1 C4:1 D4:1 C4:2'),
         phrase('dkd kdk', 'E4:1 F4:1 G4:1 F4:1 E4:1 D4:1 E4:2'),
-        phrase('fj dk fj dk', 'C4:.5 D4:.5 E4:.5 F4:.5 G4:.5 F4:.5 E4:.5 D4:.5 E4:1 D4:1 C4:2'),
-        phrase('dkfj jfkd', 'G4:.5 F4:.5 E4:.5 D4:.5 C4:1 D4:1 E4:1 D4:1 C4:2'),
+        phrase('fj dk fj dk', 'C4:1 D4:1 E4:1 F4:1 G4:1 F4:1 E4:1 D4:1 E4:1 F4:1 G4:2'),
+        phrase('dkfj jfkd', 'G4:1 F4:1 E4:1 D4:1 C4:1 D4:1 E4:1 D4:1 C4:4'),
       ],
     },
     {

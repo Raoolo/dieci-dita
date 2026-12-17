@@ -638,8 +638,8 @@ test('tempo in percentuale del brano: minimo in note al secondo, massimo 200 bat
   assert.equal(S.MIN_NOTES_PER_SEC, M.MIN_NOTES_PER_SEC, 'stesso minimo di metrics.js');
   assert.equal(S.bpmForPct(ode, 100), 160);
   assert.equal(S.bpmForPct(ode, 50), 80);
-  assert.equal(S.bpmForPct(passi, 75), 54);
-  // minimo del brano: mai sotto 0,8 note al secondo in media (Passi di casa: 34 note in 64 battiti)
+  assert.equal(S.bpmForPct(passi, 100), 60);
+  // minimo del brano: mai sotto 0,8 note al secondo in media (Passi di casa: 34 note in 40 battiti)
   const pb = passi.phrases.flatMap((p) => p.notes).reduce((a, n) => a + n.beats, 0);
   assert.equal(S.minBpm(passi), Math.ceil(0.8 * 60 * pb / 34));
   assert.equal(S.bpmForPct(passi, 50), S.minBpm(passi), 'Passi di casa al 50% cadrebbe sotto il minimo');
@@ -714,7 +714,7 @@ test('progressi delle versioni precedenti: il tempo unico diventa il tempo del b
   const load = (x) => new S.ProgressStore(fakeStorage({ [S.STORE_KEY]: JSON.stringify(x) }));
   // senza brano salvato vale l'Inno (il brano di allora); brano sconosciuto: niente migrazione; pct già presente vince
   assert.equal(load({ v: 1, bpm: 120, songs: {} }).tempo('ode'), 75);
-  assert.equal(load({ v: 1, bpm: 60, lastSong: 'passi', songs: {} }).tempo('passi'), 83.3);
+  assert.equal(load({ v: 1, bpm: 66, lastSong: 'passi', songs: {} }).tempo('passi'), 110);
   assert.deepEqual(load({ v: 1, bpm: 60, lastSong: 'boh', songs: {} }).data.tempos, {});
   assert.equal(load({ v: 1, bpm: 60, pct: 40, songs: {} }).tempo('ode'), 40);
   assert.equal(load({ v: 1, pct: 75, lastSong: 'brilla', songs: {} }).tempo('brilla'), 75, 'versione con pct unico');
@@ -1412,4 +1412,186 @@ test('striscia a passo regolare (gioco normale): stessa distanza tra le lettere,
   // modalità pianista: distanze proporzionali alla durata (come prima)
   const P = S.stripLayout(tl, step, S.shortestBeats(S.buildPiece(null, elisa)));
   assert.ok(!P.uniform && new Set(P.gaps.map((g) => g.toFixed(3))).size > 1);
+});
+
+// Passi di casa com'era prima (frase 3 con otto crome di fila): il caso dell'amico di Raul al primo brano.
+const OLD_PASSI = {
+  id: 'passi-vecchio', title: 'Passi (prima)', bpm: 72, level: 1, beatsPerBar: 4, pickup: 0,
+  phrases: [
+    ['fjf jfj', [[60, 1], [62, 1], [64, 1], [62, 1], [60, 1], [62, 1], [60, 2]]],
+    ['dkd kdk', [[64, 1], [65, 1], [67, 1], [65, 1], [64, 1], [62, 1], [64, 2]]],
+    ['fj dk fj dk', [[60, .5], [62, .5], [64, .5], [65, .5], [67, .5], [65, .5], [64, .5], [62, .5], [64, 1], [62, 1], [60, 2]]],
+    ['dkfj jfkd', [[67, .5], [65, .5], [64, .5], [62, .5], [60, 1], [62, 1], [64, 1], [62, 1], [60, 2]]],
+  ].map(([text, n]) => ({ text, notes: n.map(([midi, beats]) => ({ midi, beats })) })),
+};
+/**
+ * Giocatore che segue lo scorrimento di «Segue te» come la pagina: dopo ogni nota giusta lo scorrimento chiede la
+ * prossima dopo beats × 60 / scrollBpm; chi suona arriva dopo max(quello, il suo passo `ms`). Restituisce per ogni nota
+ * le note al secondo chieste dallo scorrimento e quelle dimostrate fino a lì.
+ */
+function playScroll(song, { pct, ms, own = false }) {
+  let t = 0, ask = 0;
+  const r = new S.SuonaRun({ song, now: () => t, follow: pct });
+  const out = [];
+  while (!r.done) {
+    t += own ? ms : Math.max(ask, ms);   // own: suona al suo passo, senza aspettare lo scorrimento
+    const n = r.note;
+    r.input(r.expected);
+    if (r.done) break;
+    const sb = r.follow.scrollBpm(n.beats);
+    ask = (n.beats * 60000) / sb;
+    out.push({ beats: n.beats, nps: 1000 / ask, rate: r.follow.rate, bpm: r.follow.value, sb });
+  }
+  return { r, out };
+}
+
+test('Segue te non corre: nelle crome lo scorrimento chiede al massimo il 15% di note al secondo in più di quelle dimostrate', () => {
+  const start = S.recommendedPct(OLD_PASSI);
+  // chi suona tiene una nota al secondo, sempre (non accelera sulle crome)
+  const { out } = playScroll(OLD_PASSI, { pct: start, ms: 1000 });
+  const shorts = out.filter((x) => x.beats < 1 && x.rate);
+  assert.ok(shorts.length >= 8, 'arriva alle crome con il tempo misurato');
+  for (const x of out) if (x.rate) assert.ok(x.nps <= x.rate * (1 + S.FOLLOW.LEAD) + 1e-6, `chiede ${x.nps.toFixed(2)} note/s, dimostrate ${x.rate.toFixed(2)}`);
+  // il tempo dello scorrimento cala sulle crome (in battiti), le note al secondo restano vicine
+  const q = out.find((x) => x.beats === 1 && x.rate), e = shorts[0];
+  assert.ok(e.sb < e.bpm, `sulle crome lo scorrimento rallenta: ${e.sb} < ${e.bpm}`);
+  assert.ok(e.nps <= q.nps * 1.2 + 1e-6, `note al secondo continue: ${q.nps.toFixed(2)} → ${e.nps.toFixed(2)}`);
+  // senza il tetto (prima) la prima croma chiedeva il doppio delle note al secondo
+  assert.ok((e.bpm / 60 / e.beats) >= 1.6 * q.nps, 'il caso riprodotto: senza tetto il doppio');
+  // chi suona veloce non viene frenato: il tetto non tocca chi va già al passo delle crome
+  const fast = playScroll(OLD_PASSI, { pct: start, ms: 200, own: true }).out.filter((x) => x.rate);
+  assert.ok(fast.every((x) => Math.abs(x.sb - x.bpm) < 1e-6), 'nessun freno per chi è più veloce dello spartito');
+});
+
+test('Segue te: il tetto dello scorrimento non tocca il tempo misurato né il record; senza misure nessun tetto', () => {
+  const start = S.recommendedPct(OLD_PASSI);
+  const f = new S.TempoFollow(OLD_PASSI, start);
+  assert.equal(f.rate, null, 'prima di 3 intervalli nessuna velocità dimostrata');
+  assert.equal(f.scrollBpm(0.5), f.value, 'senza misure lo scorrimento va al tempo');
+  for (let k = 0; k < 4; k++) f.note({ ms: 1000, beats: 1 });
+  assert.ok(Math.abs(f.rate - 1) < 1e-9, 'una nota al secondo');
+  const before = JSON.stringify(f.summary());
+  const sb = f.scrollBpm(0.5);
+  assert.ok(Math.abs(sb - 1.15 * 60 * 0.5) < 1e-6, `croma a ${sb}`);
+  assert.equal(JSON.stringify(f.summary()), before, 'chiedere il tempo dello scorrimento non cambia nulla');
+  assert.equal(f.scrollBpm(2), f.value, 'le note lunghe vanno al tempo pieno');
+  // con le attese nella finestra conta il ritmo vero (attese comprese), non la raffica
+  const g = new S.TempoFollow(OLD_PASSI, start);
+  for (let k = 0; k < 4; k++) g.note({ ms: 300, beats: 1 });
+  g.note({ ms: 6000, beats: 1, wait: true });
+  assert.ok(g.rate < 1000 / 300, `con un'attesa la velocità dimostrata scende: ${g.rate}`);
+  // il record resta quello vero: il riepilogo usa il tempo raggiunto, mai quello ridotto dello scorrimento
+  const { r } = playScroll(OLD_PASSI, { pct: start, ms: 1000 });
+  const s = r.summary();
+  assert.equal(s.follow.reachedBpm, r.follow.bpm);
+});
+
+test('preavviso: i passaggi più fitti (densità ≥ 1,5 volte le note prima) cominciano dove le note si accorciano', () => {
+  const tl = (song) => S.timeline(S.buildPiece(song.phrases.map((p) => p.text), song));
+  const old = tl(OLD_PASSI);
+  assert.deepEqual(S.densePassages(old), [14, 25], 'Passi com\'era: le crome all\'inizio delle frasi 3 e 4');
+  assert.deepEqual(S.densePassages(tl(songOf('passi'))), [], 'Passi nuovo: nessun passaggio fitto');
+  const fm = tl(songOf('fra-martino'));
+  const at = S.densePassages(fm);
+  assert.deepEqual(at.map((j) => [fm[j].phrase, fm[j].i]), [[1, 6], [2, 0]], 'Fra Martino: le crome della frase 2 e della 3');
+  assert.deepEqual(S.densePassages(tl(songOf('brilla'))), []);
+  // una nota sola più corta in mezzo ai quarti non è un passaggio
+  assert.deepEqual(S.densePassages([1, 1, 1, 1, 0.5, 1, 1, 1].map((beats, i) => ({ beats, beat: i, phrase: 0, i }))), []);
+  // un passaggio si segnala una volta sola, anche se lungo
+  const run = [1, 1, 1, 1, .5, .5, .5, .5, .5, .5, .5, .5, 1, 1].map((beats, i) => ({ beats, phrase: 0, i }));
+  assert.deepEqual(S.densePassages(run), [4]);
+});
+
+test('passo regolare: crome e sedicesimi hanno la travatura sotto la barretta, unita alle note corte vicine', () => {
+  const t = S.timeline(S.buildPiece(OLD_PASSI.phrases.map((p) => p.text), OLD_PASSI));
+  const L = S.stripLayout(t, 40, undefined, null, { uniform: true });
+  assert.equal(L.beams[0], undefined, 'semiminima: niente travatura');
+  assert.equal(L.beams[14].n, 1, 'croma: una travatura');
+  assert.ok(Math.abs(L.beams[14].w - L.gaps[14]) < 1e-9, 'unita alla croma dopo');
+  assert.equal(L.beams[21].w, L.bars[21], 'ultima croma del gruppo: solo sotto la sua barretta');
+  // differenza di lunghezza ben visibile: la croma al massimo metà della semiminima
+  assert.ok(L.bars[14] <= L.bars[0] * 0.5 + 1e-9);
+  const el = songOf('per-elisa');
+  const E = S.stripLayout(S.timeline(S.buildPiece(el.phrases.map((p) => p.text), el)), 40, undefined, null, { uniform: true });
+  assert.equal(E.beams[0], undefined, 'Per Elisa: i sedicesimi sono la durata più frequente, la travatura serve alle più corte');
+  // nella modalità pianista (distanze vere) niente travature
+  assert.equal(S.stripLayout(t, 40).beams, undefined);
+});
+
+/**
+ * Giro come nella pagina con «Segue te»: dopo ogni nota l'ancora dello scorrimento ha il tempo dello scorrimento
+ * (con o senza tetto) e il tempo misurato; al tasto dopo `scrollWait` decide se è un'attesa (markWait).
+ * `gap(k)` = ms prima dell'attacco k. `measure: false` riproduce la pagina di prima (attese misurate sul tetto).
+ */
+function playPage(song, gap, { cap = true, measure = true } = {}) {
+  let t = 0, k = 0, anchor = null;
+  const r = new S.SuonaRun({ song, now: () => t, follow: 100 });
+  while (!r.done) {
+    t += gap(k++);
+    if (anchor && S.scrollWait(measure ? anchor : { ...anchor, measureBpm: undefined }, t)) r.markWait();
+    const n = r.note;
+    r.input(r.expected);
+    if (r.done) break;
+    const b = r.follow.bpm, sc = r.follow.scrollBpm(n.beats);
+    anchor = { fromBeat: 0, toBeat: n.beats, at: t, bpm: cap ? Math.min(b, sc) : b, measureBpm: b };
+  }
+  return r;
+}
+
+test('Segue te: regolarità, attese e record si misurano sulle durate scritte al tempo misurato, non sul tetto dello scorrimento', () => {
+  // la scadenza dell'attesa: durata scritta + 1 battito al tempo misurato, qualunque sia il tempo dello scorrimento
+  const a = { fromBeat: 0, toBeat: 1, at: 0, bpm: 30, measureBpm: 60 };
+  assert.equal(S.scrollWait(a, 2001), true, 'a 60 battiti: oltre 2 s è un\'attesa');
+  assert.equal(S.scrollWait(a, 1999), false);
+  assert.equal(S.scrollWait({ fromBeat: 0, toBeat: 1, at: 0, bpm: 60 }, 2001), true, 'senza tempo misurato vale quello dell\'ancora');
+  // il caso della revisione: Passi, input sempre giusto, sei attacchi a 1 s poi 2,1 s fra tutti gli altri
+  const passi = songOf('passi');
+  const gap = (k) => (k <= 6 ? 1000 : 2100);
+  const pick = (r) => { const f = r.summary().follow; return { waits: f.waits, intervals: f.intervals, steady: f.steady, reachedBpm: f.reachedBpm }; };
+  const capped = playPage(passi, gap), plain = playPage(passi, gap, { cap: false });
+  assert.deepEqual(pick(capped), pick(plain), 'stessi input, stessa misura con o senza tetto');
+  // la pagina di prima (attese sul tetto) dava un'altra regolarità: il caso è riprodotto
+  const before = pick(playPage(passi, gap, { measure: false }));
+  assert.notDeepEqual(before, pick(capped), 'prima la regolarità cambiava col tetto ' + JSON.stringify([before, pick(capped)]));
+  // e così il record: con e senza tetto lo stesso esito in un archivio vuoto
+  const rec = (r) => new S.ProgressStore(fakeStorage()).record(r.summary({ bpm: r.follow.bpm }), '2026-12-17').entry.bestTempo;
+  assert.equal(rec(capped), rec(plain));
+});
+
+test('Segue te: dopo una lunga attesa lo scorrimento torna al tuo passo appena riprendi', () => {
+  const f = new S.TempoFollow(songOf('passi'), 100);
+  for (let k = 0; k < 5; k++) f.note({ ms: 1000, beats: 1 });
+  f.note({ ms: 60000, beats: 1, wait: true });
+  const ask = () => 60000 / f.scrollBpm(1);
+  assert.ok(ask() <= 1500, `subito dopo l'attesa la prossima semiminima tra ${Math.round(ask())} ms, non nove secondi`);
+  // anche un'attesa di dieci minuti pesa uguale: l'effetto è limitato
+  const g = new S.TempoFollow(songOf('passi'), 100);
+  for (let k = 0; k < 5; k++) g.note({ ms: 1000, beats: 1 });
+  g.note({ ms: 600000, beats: 1, wait: true });
+  assert.ok(Math.abs(60000 / g.scrollBpm(1) - ask()) < 1, 'l\'attesa conta al massimo fino a un tetto');
+  // ripresa: dopo pochi attacchi validi l'attesa non frena più lo scorrimento
+  let n = 0;
+  while (f.scrollBpm(1) < f.value - 1e-9 && n < 10) { f.note({ ms: 1000, beats: 1 }); n++; }
+  assert.ok(n <= 3, `torna al tempo seguito dopo ${n} note`);
+  assert.equal(f.scrollBpm(1), f.value);
+  // chi suona a raffiche con attese frequenti resta frenato verso il suo ritmo vero
+  const b = new S.TempoFollow(OLD_PASSI, S.recommendedPct(OLD_PASSI));
+  for (let k = 0; k < 3; k++) { b.note({ ms: 300, beats: 1 }); b.note({ ms: 300, beats: 1 }); b.note({ ms: 2500, beats: 1, wait: true }); }
+  assert.ok(b.rate < 0.6 * (1000 / 300), `raffiche con attese: ${b.rate}`);
+});
+
+test('preavviso: i passaggi fitti si calcolano sul brano intero e valgono anche partendo da una frase', () => {
+  const fm = songOf('fra-martino');
+  const piece = S.buildPiece(fm.phrases.map((p) => p.text), fm);
+  const whole = S.denseRanges(piece);
+  assert.deepEqual(whole.map((x) => x.start), [14, 20]);
+  assert.ok(whole.every((x) => x.end > x.start));
+  // frase 3 da sola: comincia con le crome, il passaggio c'è dalla prima nota
+  assert.deepEqual(S.denseRanges(piece, 2, 2).map((x) => x.start), [0]);
+  assert.equal(S.denseRanges(piece, 2, 2)[0].end, whole[1].end - 20);
+  // frase 2 da sola: la sua croma
+  assert.deepEqual(S.denseRanges(piece, 1, 1).map((x) => x.start), [6]);
+  // dentro un passaggio: denseAt dice di quale passaggio fa parte una nota
+  assert.deepEqual(S.denseAt(whole, 21), whole[1]);
+  assert.equal(S.denseAt(whole, 0), null);
 });

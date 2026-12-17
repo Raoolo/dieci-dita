@@ -369,3 +369,34 @@ test('brani aggiunti: livello e tempo di partenza dalle misure, stili, autori di
   // respiri (rest) nei brani dei primi livelli: Santa Lucia e Viale di neon respirano a fine di ogni frase
   for (const id of ['santa-lucia', 'viale-di-neon']) for (const p of byId[id].phrases) assert.ok(p.notes.at(-1).rest >= 1, `${id}: «${p.text}»`);
 });
+
+// Note più corte di un battito di fila nel brano intero (attraverso le frasi).
+const shortRun = (s) => { let run = 0, max = 0; for (const n of s.phrases.flatMap((p) => p.notes)) { run = n.beats < 1 ? run + 1 : 0; max = Math.max(max, run); } return max; };
+
+test('primi livelli senza raffiche: livello 1 solo note da un battito in su (salvo l\'ultima coppia di una frase), livello 2 al massimo 4 note corte di fila', () => {
+  for (const s of SONGS.filter((x) => x.level === 1)) {
+    s.phrases.forEach((p, k) => p.notes.forEach((n, i) => {
+      if (i >= p.notes.length - 2) return;
+      assert.ok(n.beats >= 1, `${s.id}, frase ${k + 1}, nota ${i + 1}: ${n.beats} battiti`);
+    }));
+  }
+  for (const s of SONGS.filter((x) => x.level === 2)) assert.ok(shortRun(s) <= 4, `${s.id}: ${shortRun(s)} note corte di fila`);
+  // Fra Martino resta la melodia vera: le quattro crome Sol La Sol Fa ci sono ancora
+  assert.deepEqual(byId['fra-martino'].phrases[1].notes.slice(6, 10).map((n) => n.beats), [0.5, 0.5, 0.5, 0.5]);
+});
+
+test('Passi di casa: stesse lettere, frasi 3 e 4 a semiminime con la nota lunga in fondo, tempo consigliato dalle misure', () => {
+  const p = byId.passi;
+  assert.deepEqual(p.phrases.map((x) => x.text), ['fjf jfj', 'dkd kdk', 'fj dk fj dk', 'dkfj jfkd']);
+  for (const k of [2, 3]) {
+    const b = p.phrases[k].notes.map((n) => n.beats);
+    assert.ok(b.slice(0, -1).every((x) => x === 1), `frase ${k + 1}: ${b}`);
+    assert.ok(b.at(-1) >= 2, `frase ${k + 1}: finale lungo`);
+  }
+  assert.equal(shortRun(p), 0);
+  assert.equal(p.phrases.at(-1).notes.at(-1).midi, 60, 'chiude sul Do');
+  // senza raffiche il tetto del livello non frena: si parte dal 100%, a 60 battiti = una nota al secondo sui quarti
+  // (prima: 65% di 72, alzato al minimo di 51 battiti, poi le crome al doppio)
+  assert.deepEqual([p.bpm, M.metrics(p).recommendedPct], [60, 100]);
+  assert.ok(M.metrics(p).peakWpm <= M.THRESHOLDS.PEAK_WPM[0]);
+});

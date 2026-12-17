@@ -382,6 +382,11 @@
   function renderScore() {
     const r = S.run;
     S.tl = D.timeline(r.piece, r.first, r.last);
+    // passaggi più fitti: segno fisso «più fitto» sulla prima nota e riga di stato una volta per passaggio
+    // (calcolati sul brano intero: una frase che comincia con le crome ha il passaggio dalla prima nota)
+    S.denseRanges = D.denseRanges(r.piece, r.first, r.last);
+    S.dense = new Set(S.denseRanges.map((x) => x.start));
+    S.denseSaid = new Set();
     const box = $('melody');
     box.innerHTML = '';
     const [lo, hi] = pitchRange(r.piece);
@@ -431,6 +436,19 @@
       dur.className = 'dur';
       dur.innerHTML = '<i class="dur-fill"></i>';
       col.append(head, chEl, dur);
+      // travatura sotto le note corte (solo col passo regolare; misura in measure)
+      const beam = document.createElement('i');
+      beam.className = 'beam';
+      beam.setAttribute('aria-hidden', 'true');
+      col.appendChild(beam);
+      if (S.dense.has(j)) {
+        const m = document.createElement('i');
+        m.className = 'dense-mark';
+        m.textContent = 'più fitto';
+        m.title = 'Da qui le note sono più vicine: vai al tuo passo';
+        col.classList.add('dense');
+        col.appendChild(m);
+      }
       if (n.rest) {
         // respiro: segno di fiato dopo la barretta, dove la nota tace prima della successiva
         const br = document.createElement('i');
@@ -473,6 +491,8 @@
     S.xEnd = L.end;
     S.cols.forEach((c, j) => {
       c.style.left = S.xs[j] + 'px'; c.style.setProperty('--dw', L.bars[j].toFixed(1) + 'px');
+      const bm = L.beams && L.beams[j];
+      if (bm) { c.dataset.beam = String(bm.n); c.style.setProperty('--bw', bm.w.toFixed(1) + 'px'); } else delete c.dataset.beam;
       if (S.tl[j].rest && L.rests[j]) { c.style.setProperty('--rx', L.rests[j].x.toFixed(1) + 'px'); c.style.setProperty('--rw', L.rests[j].w.toFixed(1) + 'px'); }
     });
     // testo della canzone: la lettera che suona (larga o stretta) ha il centro sulla linea di battuta
@@ -728,16 +748,19 @@
     F.offset = 0;
     applyPos(targetPos(performance.now()));
   }
-  /** Dopo il tasto giusto della nota j: la striscia corre verso la nota successiva al tempo scelto. */
-  function followAfter(j, at, beats) {
+  /**
+   * Dopo il tasto giusto della nota j: la striscia corre verso la nota successiva al tempo `bpm` (quello dello
+   * scorrimento); l'ancora tiene anche il tempo misurato (S.bpm), che decide le attese e quindi regolarità e record.
+   */
+  function followAfter(j, at, beats, bpm = S.bpm) {
     const before = F.pos;
     F.anchor = null;
     F.due = false;
     delete cue.dataset.beat;
     const r = S.run;
     if (F.on && !r.done && S.tl[j + 1]) {
-      F.anchor = { fromBeat: S.tl[j].beat, toBeat: S.tl[j + 1].beat, at, bpm: S.bpm };
-      const c = { from: at, due: at + (beats * 60000) / S.bpm, ms: (beats * 60000) / S.bpm, beats, phrase: S.tl[j].phrase, pos: S.tl[j].i, bpm: S.bpm };
+      F.anchor = { fromBeat: S.tl[j].beat, toBeat: S.tl[j + 1].beat, at, bpm, measureBpm: S.bpm };
+      const c = { from: at, due: at + (beats * 60000) / bpm, ms: (beats * 60000) / bpm, beats, phrase: S.tl[j].phrase, pos: S.tl[j].i, bpm, measureBpm: S.bpm };
       F.log.push(c);
       cue.dataset.beat = 'wait';
     }
@@ -813,6 +836,7 @@
     F.offset = 0;
     applyPos(targetPos(performance.now()), true);
     if (moved && announce) say(`Si riparte da ${where(j)}. Un giro con la striscia spostata non vale come record.`);
+    if (moved) { S.denseSaid = new Set(); S.denseEnd = undefined; denseNotice(j, { keep: announce, entry: true }); }
   }
   // Trascinamento: il puntatore si cattura alla pressione, così il rilascio arriva sempre qui (anche fuori dal foglio);
   // annullamento (pointercancel, perdita della cattura, Esc) = nessun salto, la striscia torna dov'era.
@@ -1071,6 +1095,9 @@
     // «Segue te»: ogni giro parte dal tempo consigliato e poi segue chi suona; a tempo fisso la percentuale scelta
     S.run = new D.SuonaRun({ song: S.song, texts: target ? texts : null, target, only, lyrics, follow: following() ? D.recommendedPct(S.song) : null });
     S.bpm = S.run.follow ? S.run.follow.bpm : D.bpmForPct(S.song, S.pct);
+    S.scrollBpm = null;
+    S.scrollDense = false;
+    S.denseEnd = undefined;
     S.liveTrend = 0;
     renderModes();
     F.anchor = null; F.due = false; delete cue.dataset.beat;
@@ -1090,6 +1117,7 @@
       : only !== null
         ? `${where}Comincia da ${first}. Per tornare a tutto il brano scegli «Brano intero».`
         : `Appoggia le dita su A S D F e J K L ${lay().homeRow[9]}, i pollici sullo Spazio. Poi scrivi: la prima nota è ${first}.`);
+    denseNotice(curJ(), { keep: true, entry: true });   // giro che comincia dentro un passaggio fitto
     markPresets();                       // col testo della canzone cambiano le parole al minuto
     maestroStart();
     focusCatcher();
@@ -1113,11 +1141,9 @@
     const j = curJ();
     const attack = r.attack;
     // attesa lunga dello scorrimento (oltre la durata scritta + 1 battito): non entra nella misura del ritmo.
-    // La scadenza si calcola dall'ancora all'istante del tasto, non dal fotogramma che l'ha disegnata.
-    if (attack && F.on && F.anchor) {
-      const a = F.anchor, due = a.at + ((a.toBeat - a.fromBeat) * 60000) / a.bpm;
-      if (performance.now() - due > 60000 / a.bpm) r.markWait();
-    }
+    // La scadenza si calcola dall'ancora all'istante del tasto, non dal fotogramma che l'ha disegnata, e sempre al
+    // tempo misurato (mai a quello ridotto dello scorrimento sui passaggi fitti).
+    if (attack && F.on && F.anchor && D.scrollWait(F.anchor, performance.now())) r.markWait();
     const res = r.input(ch);
     document.body.dataset.state = 'playing';
     if (res.result === 'caps') { say(`Sembra attivo Bloc Maiusc: qui va «${res.expected}» minuscola. Spegnilo; per le maiuscole si usa Maiusc.`); renderGuide(); return; }
@@ -1151,14 +1177,27 @@
       if (res.phraseDone && r.only === null) say(`Frase ${r.phraseIndex} suonata. Ora la frase ${r.phraseIndex + 1}.`);
       return;
     }
-    if (r.follow) { const b = r.follow.bpm; S.liveTrend = Math.sign(b - S.bpm); S.bpm = b; renderLive(); }
+    // «Segue te»: tempo seguito (S.bpm, quello dei record) e tempo dello scorrimento per arrivare alla prossima nota,
+    // che sui passaggi fitti non chiede più note al secondo di quelle che hai appena suonato (+15%)
+    let playBpm = S.bpm;
+    if (r.follow) {
+      const b = r.follow.bpm, sc = r.follow.scrollBpm(n.beats);
+      const was = S.scrollDense && S.scrollBpm ? S.scrollBpm : S.bpm;   // il tempo che l'indicatore mostrava
+      S.bpm = b;
+      // il tetto vale sempre per lo scorrimento e il suono; l'indicatore «note fitte» solo se si vede (≥ mezzo battito)
+      S.scrollBpm = sc < b ? sc : null;
+      S.scrollDense = sc < b - 0.5;
+      playBpm = Math.min(b, sc);
+      S.liveTrend = Math.sign(Math.round(S.scrollDense ? sc : b) - Math.round(was));
+      renderLive();
+    }
     endHold('next');                     // la nota nuova chiude la tenuta della precedente (legato)
     const sb = D.soundBeats(n);          // con il respiro la nota suona meno della sua distanza dalla successiva
     const long = S.pianist && D.isLongNote(sb);
     if (long) S.longNotes++;
     const holdCode = long && KEYS.last && KEYS.down.has(KEYS.last) ? KEYS.last : null;
     const cap = D.holdCapFor(n, S.bpm);  // con il respiro la tenuta finisce dove finisce il suono
-    const ev = piano ? piano.play(n.midi, holdCode ? { vel: n.vel, dur: cap, sustain: true } : { vel: n.vel, dur: sb * 60 / S.bpm }) : null;
+    const ev = piano ? piano.play(n.midi, holdCode ? { vel: n.vel, dur: cap, sustain: true } : { vel: n.vel, dur: sb * 60 / playBpm }) : null;
     S.played.push({ ch: res.char, midi: n.midi, at: audioNow(), t: pressedAt, ev: !!ev });
     if (holdCode) startHold(holdCode, ev, j, sb, cap);
     else if (long) S.holds.push({ beats: sb, ms: 0, kept: false });
@@ -1170,8 +1209,31 @@
     if (res.phraseDone && r.only === null) say(`Frase ${r.phraseIndex} suonata. Ora la frase ${r.phraseIndex + 1}.`);
     else if (S.intro2 || /^(Qui va|Sembra|Appoggia|Giro mirato|Si riparte|Frase|Comincia|Scorrimento|Tempo|Bloc|«|Tastiera|Resti)/.test($('status').textContent)) say('');
     if (S.caps && res.char !== res.char.toLowerCase()) say('Maiuscola giusta, ma con Bloc Maiusc: per abitudine usa Maiusc con il mignolo dell\'altra mano.');
+    denseNotice(curJ(), { keep: res.phraseDone && r.only === null });
     S.intro2 = false;
-    followAfter(j, pressedAt, n.beats);
+    followAfter(j, pressedAt, n.beats, playBpm);
+  }
+  /**
+   * Preavviso del passaggio fitto: quando la prossima nota è la prima di un passaggio più fitto, una riga di stato
+   * (una volta per passaggio, anche in ascolto); finito il passaggio la riga si toglie se è ancora quella.
+   */
+  const DENSE_TEXT = () => (following() ? 'Ora le note sono più vicine: vai al tuo passo, lo scorrimento ti segue.' : 'Ora le note sono più vicine: vai al tuo passo, se serve lo scorrimento ti aspetta.');
+  /**
+   * `entry`: si parte da qui (inizio del giro, salto della striscia, inizio dell'ascolto): avvisa anche se j è a metà
+   * di un passaggio. `keep`: la riga di stato attuale resta e l'avviso si aggiunge.
+   */
+  function denseNotice(j, { keep = false, entry = false } = {}) {
+    if (!S.denseRanges) return;
+    if (S.denseEnd !== undefined && j > S.denseEnd) {
+      if ($('status').textContent.includes('Ora le note sono più vicine')) say('');
+      S.denseEnd = undefined;
+    }
+    const at = D.denseAt(S.denseRanges, j);
+    if (!at || (at.start !== j && !entry) || S.denseSaid.has(at.start)) return;
+    S.denseSaid.add(at.start);
+    S.denseEnd = at.end;
+    const before = keep ? $('status').textContent.trim() : '';
+    say(before ? `${before} ${DENSE_TEXT()}` : DENSE_TEXT());
   }
 
   // ---------- Modalità pianista: tenuta delle note lunghe ----------
@@ -1271,6 +1333,8 @@
     const t0 = ctx ? ctx.currentTime + 0.12 + lead0 : 0;
     const p = { events, plans, base, k: 0, dk: 0, timers: [], t0, bpm: lb, startedAt: performance.now() + (0.12 + lead0) * 1000, whole: r.only === null };
     S.preview = p;
+    S.denseSaid = new Set();             // ogni ascolto avvisa di nuovo dei passaggi fitti
+    S.denseEnd = undefined;
     if (piano && piano.status === 'ready') piano.scheduleEvents(events, t0);
     // mani 3D: tutte le note in anticipo, così il dito arriva sul tasto quando la nota suona
     if (hands.previewStart) hands.previewStart({ events, plans, clock: () => previewClock(p), deadLead: DEAD_LEAD });
@@ -1286,6 +1350,7 @@
     const what = from !== null ? `da ${where(from)}` : !p.whole ? `la frase ${r.phraseIndex + 1}` : r.phraseIndex === 0 ? 'il brano intero' : `il brano dalla frase ${r.phraseIndex + 1}`;
     say(`Ascolta ${what} ${S.listenAt === 'brano' ? `al tempo del brano (${lb} battiti al minuto)` : `al tuo tempo, ${effPct()}% (${lb} battiti al minuto)`}. Guarda i tasti che si accendono; trascina la striscia per ripartire da un altro punto.`);
     if (piano && piano.status !== 'ready') say('Pianoforte non disponibile: guarda i tasti, senza suono.');
+    denseNotice(base, { keep: true, entry: true });   // ascolto che parte dentro un passaggio fitto
     kick();
   }
   const previewClock = (p) => (ctx ? ctx.currentTime - p.t0 : (performance.now() - p.startedAt) / 1000);
@@ -1307,6 +1372,7 @@
       const j = p.base + p.k;
       if (plan) hands.demo(e.ch, plan.at(-1), { holdMs: Math.min(380, e.dur * 1000 * 0.55), text: guideText(e.ch, plan, plan.length - 1) });
       placeCue(j, e.ch, 'demo');
+      denseNotice(j + 1);
       const c = S.cols[j];
       if (c) { c.classList.remove('sing'); void c.offsetWidth; c.classList.add('sing'); }
       p.k++;
@@ -1329,6 +1395,8 @@
     const p = S.preview;
     if (!p) return;
     S.preview = null;
+    S.denseSaid = new Set();             // tornando a suonare il preavviso vale di nuovo
+    S.denseEnd = undefined;
     p.timers.forEach(clearTimeout);
     if (S.run && S.run.held) S.run.hold(false);
     if (silence && piano) piano.silence(0.06);
@@ -1704,14 +1772,19 @@
    */
   function renderLive() {
     if (!following()) return;
-    const p = Math.round(D.pctOf(S.song, S.bpm));
+    // sui passaggi fitti lo scorrimento va più piano del tempo seguito: l'indicatore mostra quello dello scorrimento
+    const dense = !!(S.scrollDense && S.scrollBpm);
+    const p = Math.round(D.pctOf(S.song, dense ? S.scrollBpm : S.bpm)), mine = Math.round(D.pctOf(S.song, S.bpm));
     $('tl-pct').textContent = `${p}%`;
-    $('tl-wpm').textContent = `${wpmNow()} parole/min`;
+    $('tl-wpm').textContent = dense ? 'note fitte' : `${wpmNow()} parole/min`;
     $('tl-fill').style.width = `${Math.min(100, (p / 150) * 100).toFixed(1)}%`;
     const live = $('tempo-live');
     live.dataset.trend = S.liveTrend > 0 ? 'up' : S.liveTrend < 0 ? 'down' : 'flat';
-    live.title = `Segue te: adesso ${p}% del brano, ${fmtWpm(wpmNow())}. Parte dal consigliato (${D.recommendedPct(S.song)}%) e segue la tua velocità; il traguardo è il 100%.`;
-    live.setAttribute('aria-label', `Tempo attuale ${p}% del brano, ${fmtWpm(wpmNow())}`);
+    if (dense) live.dataset.dense = 'on'; else delete live.dataset.dense;
+    live.title = dense
+      ? `Segue te: qui le note sono più vicine e lo scorrimento rallenta al ${p}% del brano, per non chiederti più note al secondo di quelle che stai suonando. Il tuo tempo resta il ${mine}%.`
+      : `Segue te: adesso ${p}% del brano, ${fmtWpm(wpmNow())}. Parte dal consigliato (${D.recommendedPct(S.song)}%) e segue la tua velocità; il traguardo è il 100%.`;
+    live.setAttribute('aria-label', dense ? `Note più vicine: scorrimento al ${p}% del brano, il tuo tempo resta il ${mine}%` : `Tempo attuale ${p}% del brano, ${fmtWpm(wpmNow())}`);
   }
   /** Modalità del tempo: «Segue te» (predefinita) o «Tempo fisso». Il giro in corso ricomincia con la nuova. */
   function setTempoMode(m) {
@@ -1759,7 +1832,7 @@
     if (changed) {
       store.setTempo(S.song.id, p);
       renderProgressCards();
-      if (F.anchor) { F.anchor = { ...F.anchor, fromBeat: F.pos, at: performance.now(), bpm: b }; kick(); }
+      if (F.anchor) { F.anchor = { ...F.anchor, fromBeat: F.pos, at: performance.now(), bpm: b, measureBpm: b }; kick(); }
       if (S.preview) { if (S.listenAt === 'mio') startPreview(); }
       else if (S.run && !S.run.done) say(`${tempoLine()}${limitNote() ? ' ' + limitNote() : ''}`);
     }

@@ -400,7 +400,19 @@
         xs.push(x); gaps.push(g); bars.push(bar);
         x += g;
       });
-      return { xs, gaps, bars, rests, end: x, unit: step, uniform: true };
+      // travatura (come sullo spartito): sotto le note più corte della durata più frequente una linea (due fino a un
+      // quarto di quella durata) che unisce le note corte vicine della stessa frase. Così le note fitte si vedono a
+      // gruppi anche con il passo regolare, dove la distanza tra le lettere è sempre la stessa.
+      const beams = [];
+      const lines = (n) => (n.beats - (n.rest || 0) <= ref / 4 + 1e-9 ? 2 : n.beats < ref - 1e-9 ? 1 : 0);
+      tl.forEach((n, j) => {
+        const c = lines(n);
+        if (!c) return;
+        const nx = tl[j + 1];
+        const joined = nx && nx.i !== 0 && !n.rest && lines(nx) > 0;
+        beams[j] = { n: c, w: joined ? gaps[j] : bars[j] };
+      });
+      return { xs, gaps, bars, rests, beams, end: x, unit: step, uniform: true };
     }
     const unit = Math.max(step, (STRIP.MIN * step) / (shortest > 0 && Number.isFinite(shortest) ? shortest : 1));
     const lo = STRIP.MIN * step, hi = STRIP.MAX * step;
@@ -420,6 +432,51 @@
     });
     return { xs, gaps, bars, rests, end: x, unit };
   }
+  /**
+   * Passaggi più fitti: indici della striscia dove le note si accorciano e la densità (note per battito) delle prossime
+   * DENSE.AHEAD note è almeno DENSE.RATIO volte quella delle DENSE.BEHIND note prima. Una sola nota corta in mezzo ai
+   * quarti non conta (servono almeno due note corte di fila); un passaggio lungo si segnala una volta sola.
+   * Servono al preavviso sulla striscia («più fitto») e alla riga di stato.
+   */
+  const DENSE = { RATIO: 1.5, AHEAD: 4, BEHIND: 4 };
+  function densePassages(tl) {
+    const out = [];
+    const avg = (a) => a.reduce((s, n) => s + n.beats, 0) / a.length;
+    let until = -1;
+    for (let j = 1; j < tl.length; j++) {
+      if (j <= until) continue;
+      const prev = tl.slice(Math.max(0, j - DENSE.BEHIND), j), next = tl.slice(j, j + DENSE.AHEAD);
+      if (prev.length < 2 || next.length < 2) continue;
+      if (!(tl[j].beats < tl[j - 1].beats - 1e-9) || !(tl[j + 1].beats <= tl[j].beats + 1e-9)) continue;
+      if (avg(prev) / avg(next) < DENSE.RATIO - 1e-9) continue;
+      out.push(j);
+      until = denseEnd(tl, j);
+    }
+    return out;
+  }
+  /** Fine di un passaggio fitto che comincia in j: finché le note restano corte come la prima. */
+  function denseEnd(tl, j) {
+    let end = j;
+    while (end + 1 < tl.length && tl[end + 1].beats <= tl[j].beats + 1e-9) end++;
+    return end;
+  }
+  /**
+   * Passaggi fitti come intervalli { start, end } di indici della striscia del giro (frasi first..last). Si calcolano
+   * sul brano intero e si proiettano nel giro: una frase che comincia con le crome (o a metà di un passaggio) ha il
+   * passaggio dalla prima nota, anche se dentro la sola frase non c'è un cambio di densità da vedere.
+   */
+  function denseRanges(piece, first = 0, last = piece.phrases.length - 1) {
+    const whole = timeline(piece);
+    let off = 0;
+    for (let k = 0; k < first; k++) off += piece.phrases[k].notes.length;
+    const len = timeline(piece, first, last).length;
+    return densePassages(whole)
+      .map((j) => ({ start: Math.max(0, j - off), end: Math.min(len - 1, denseEnd(whole, j) - off) }))
+      .filter((x) => x.end >= 0 && x.start < len && x.start <= x.end);
+  }
+  /** Passaggio fitto che contiene la nota j della striscia (null se nessuno). */
+  const denseAt = (ranges, j) => ranges.find((x) => j >= x.start && j <= x.end) || null;
+
   /** Nota più corta di un brano, in battiti: decide la scala della striscia (uguale per il brano intero e le frasi). */
   const shortestBeats = (piece) => Math.min(...piece.phrases.flatMap((p) => p.notes.map((n) => n.beats)));
 
@@ -433,6 +490,16 @@
     const run = Math.max(0, now - at) * bpm / 60000;
     const beat = Math.min(toBeat, fromBeat + run);
     return { beat, approach: Math.max(0, (toBeat - beat) / span), due: beat >= toBeat - 1e-9 };
+  }
+  /**
+   * Attesa dello scorrimento: il tasto arriva oltre la durata scritta + 1 battito. Si misura sempre al tempo misurato
+   * (`measureBpm`, il tempo seguito o quello fisso), mai al tempo ridotto dello scorrimento sui passaggi fitti: così
+   * attese, regolarità e record non dipendono dal tetto. Senza `measureBpm` vale il tempo dell'ancora.
+   */
+  function scrollWait(anchor, now) {
+    const b = anchor.measureBpm > 0 ? anchor.measureBpm : anchor.bpm;
+    const due = anchor.at + ((anchor.toBeat - anchor.fromBeat) * 60000) / b;
+    return now - due > 60000 / b;
   }
 
   // ---------- Tempo che segue chi suona («Segue te») ----------
@@ -451,7 +518,18 @@
    * raffiche e poi si ferma va verso la sua velocità sostenuta e non verso quella delle raffiche.
    * Regolarità (steady): quota di intervalli entro ±25% della mediana della finestra; le attese contano come irregolari.
    */
-  const FOLLOW = { WINDOW: 6, MIN_SAMPLES: 3, GAIN: 0.4, UP: 3, DOWN: 2, CALM: 3, MAX_PCT: 200, WAITS: 2, STEADY_TOL: 0.25 };
+  /*
+   * Scorrimento che non corre (LEAD): il tempo dello scorrimento per la prossima nota non chiede mai più note al
+   * secondo di quelle dimostrate di recente (`rate`) più il 15%. Sui passaggi fitti (crome dopo i quarti) il tempo in
+   * battiti cala per quel passaggio e le note al secondo restano continue; finito il passaggio torna al tempo seguito.
+   * Il tetto vale solo per lo scorrimento: il tempo misurato (value), il riepilogo e i record non cambiano.
+   */
+  /*
+   * Nel solo `rate` un'attesa pesa al massimo WAIT_CAP battiti oltre la durata scritta (al tempo seguito) e solo finché
+   * è tra gli ultimi WAIT_FRESH intervalli: una pausa lunga per pensare non frena lo scorrimento per sempre, e appena
+   * si riprende a suonare il tetto torna al passo vero. Chi alterna raffiche e attese resta frenato.
+   */
+  const FOLLOW = { WINDOW: 6, MIN_SAMPLES: 3, GAIN: 0.4, UP: 3, DOWN: 2, CALM: 3, MAX_PCT: 200, WAITS: 2, STEADY_TOL: 0.25, LEAD: 0.15, WAIT_CAP: 2, WAIT_FRESH: 3 };
   class TempoFollow {
     constructor(song, startPct) {
       this.song = song;
@@ -472,6 +550,32 @@
     get pct() { return Math.round((this.value / this.song.bpm) * 1000) / 10; }
     /** Abbastanza intervalli validi per dire a che tempo si è arrivati. */
     get measured() { return this.used >= FOLLOW.MIN_SAMPLES; }
+    /**
+     * Note al secondo dimostrate di recente: mediana degli intervalli validi della finestra (null con meno di
+     * MIN_SAMPLES); se nella finestra c'è un'attesa dello scorrimento, al massimo il ritmo vero della finestra.
+     */
+    get rate() {
+      const plain = this.samples.filter((x) => !x.wait).map((x) => 1000 / x.ms).sort((a, b) => a - b);
+      if (plain.length < FOLLOW.MIN_SAMPLES) return null;
+      const m = plain.length >> 1;
+      let r = plain.length % 2 ? plain[m] : (plain[m - 1] + plain[m]) / 2;
+      const n = this.samples.length;
+      if (this.samples.some((x, k) => x.wait && k >= n - FOLLOW.WAIT_FRESH)) {
+        // le attese vecchie escono dal conto, quelle recenti pesano al massimo fino al loro tetto
+        const use = this.samples.filter((x, k) => !x.wait || k >= n - FOLLOW.WAIT_FRESH);
+        r = Math.min(r, (1000 * use.length) / use.reduce((a, x) => a + (x.wait ? Math.min(x.ms, x.cap) : x.ms), 0));
+      }
+      return r;
+    }
+    /**
+     * Tempo dello scorrimento (battiti al minuto, non arrotondato) per arrivare alla prossima nota dopo una nota di
+     * `beats` battiti: il tempo seguito, ma mai più di rate × (1 + LEAD) note al secondo. Non cambia lo stato.
+     */
+    scrollBpm(beats) {
+      const r = this.rate;
+      if (!r || !(beats > 0)) return this.value;
+      return Math.min(this.value, r * (1 + FOLLOW.LEAD) * 60 * beats);
+    }
     /** Stonatura: niente accelerazione per le prossime CALM note giuste. */
     error() { this.calm = FOLLOW.CALM; }
     /**
@@ -486,7 +590,7 @@
       let fresh = false;
       if (iv && iv.ms > 0 && iv.beats > 0 && !(iv.rest > 0)) {
         const wait = !!iv.wait;
-        this.samples.push({ bpm: (iv.beats * 60000) / iv.ms, ms: iv.ms, beats: iv.beats, wait });
+        this.samples.push({ bpm: (iv.beats * 60000) / iv.ms, ms: iv.ms, beats: iv.beats, wait, cap: ((iv.beats + FOLLOW.WAIT_CAP) * 60000) / this.value });
         if (this.samples.length > FOLLOW.WINDOW) this.samples.shift();
         if (wait) this.waits++; else this.used++;
         fresh = true;
@@ -1321,7 +1425,7 @@
     cueAfter, scopeKey, previousOfScope, score, catalog, songById, schedulePiece, lettersOf, rhythmStats, advice, ODE_SONG,
     barPos, rhythmMeasurable, reviewLetters, RHYTHM_MAX, STORE_KEY, LEGACY_KEY, ProgressStore, holdCapFor, validDay, buildPiece, schedule, compose, targetedTexts,
     SuonaRun, worstLetter, compareText, fmtPct, fmtTime, noteName,
-    PCT_PRESETS, PCT_MIN, PCT_MAX, clampPct, bpmForPct, pctOf, fmtPctTempo, timeline, STRIP, stripLayout, shortestBeats, followAt,
+    PCT_PRESETS, PCT_MIN, PCT_MAX, clampPct, bpmForPct, pctOf, fmtPctTempo, timeline, STRIP, stripLayout, shortestBeats, followAt, scrollWait, DENSE, densePassages, denseRanges, denseAt,
     lyricChunks, lyricsProblem, hasLyrics, lyricTexts, HOLD_BEATS, isLongNote, holdCap, holdKept, recordKey, songProblem,
     LAYOUT_IDS, LAYOUT_NAMES, maxLevel, strokesFor, fingerFor, availability, availabilityText, reviewLetterOf, nextSong,
     MIN_NOTES_PER_SEC, minBpm, minPct, recommendedPct, wpmAt, restOf, soundBeats, scheduleFrom, missingFor95, verdict, jumpText,

@@ -13,10 +13,12 @@
  * Sistema scelto diverso da quello rilevato (Mac su un PC o il contrario): le combinazioni con un modificatore diverso
  * da Maiusc, e Home/Fine, diventano solo simulate (D.practiceFor): cmd sarebbe il tasto Windows (Win + L blocca il
  * computer), Opzione + ← sarebbe Alt + ← (Indietro), Ctrl + frecce su un Mac cambiano spazio.
+ * Campo di prova: vedi setupField (campo nuovo a ogni passo, Ripeti continua Annulla) ed effectText (cosa è cambiato);
+ * dopo Taglia si rimette la parola con Incolla (S.after, «Vai avanti senza incollare»).
  * I passi dal vivo contano solo con il fuoco nel campo di prova; le ripetizioni di una scorciatoia fermata restano
  * fermate finché il tasto non torna su (S.hold).
  * Per i test: window.DDScApp; window.DD_HANDS_FORCE = '2d' | '3d', DD_HANDS_NO_GUARD, DD_SC_PLATFORM = 'pc' | 'mac',
- * DD_SC_DETECTED = 'pc' | 'mac' (sistema rilevato), DD_SC_FAST (attese brevi).
+ * DD_SC_DETECTED = 'pc' | 'mac' (sistema rilevato), DD_SC_FAST (attese brevi), DD_SC_LOG (registro dei messaggi in S.said).
  */
 (function () {
   'use strict';
@@ -56,10 +58,18 @@
     timer: null,             // attesa dopo un passo giusto (annullata uscendo o ripartendo)
     lastStep: null,          // ultimo passo fatto (per fermare i tasti durante l'attesa finale)
     hold: null,              // scorciatoia dal vivo fermata: le sue ripetizioni si fermano fino al rilascio
+    fx: null,                // passo dal vivo appena fatto: { st, sc, before } per dire cosa è cambiato nel campo
+    after: null,             // dopo Taglia: si rimette la parola con Incolla ({ ses, st, before })
+    clip: null,              // ultima cosa copiata o tagliata nel campo (dall'evento copy/cut)
+    pasted: null,            // cosa incollata durante l'effetto in corso (Incolla o dopo Taglia), poi azzerata
+    prepared: null,          // testo del campo appena preparato dal gioco (per riconoscere l'Annulla previsto)
+    undone: null,            // passo Annulla che ha tolto proprio la modifica preparata (Ripeti può continuare)
+    task: '',                // consegna del passo dal vivo (dipende da come si è preparato il campo)
     kbFocus: null,           // tasto della tastiera disegnata con la sola fermata Tab
+    swapping: false,         // il campo di prova si sta ricreando (la perdita di fuoco non conta)
     sum: null,
     prevented: [],           // test: tasti fermati dalla pagina
-    said: [],                // test: messaggi di stato in ordine
+    said: [],                // test (window.DD_SC_LOG): messaggi di stato in ordine
   };
   const audio = new D.Accordi();
   let hands = null;          // mani 3D (HandsSc) o null
@@ -109,7 +119,9 @@
     S.layout = b.dataset.layout; store.set({ layout: S.layout });
     if (hands) hands.setLayout(S.layout);
     renderTools(); buildKeyboard();
-    if (S.view === 'play') renderStep(); else renderLevels();
+    // durante l'attesa dopo un passo giusto (o dopo Taglia, che aspetta Incolla) il passo dopo non si prepara ora:
+    // ci pensa la fine dell'attesa, già con la tastiera nuova
+    if (S.view === 'play') { if (!S.busy) renderStep(); } else renderLevels();
   }));
   $('btn-mute').addEventListener('click', () => {
     audio.setMuted(!audio.muted);
@@ -299,7 +311,7 @@
 
   // ---------- un livello ----------
   /** Annulla l'attesa dopo un passo giusto (uscita, nuovo giro). */
-  function stopTimer() { if (S.timer) { clearTimeout(S.timer); S.timer = null; } S.busy = false; }
+  function stopTimer() { if (S.timer) { clearTimeout(S.timer); S.timer = null; } S.busy = false; S.after = null; S.fx = null; S.pasted = null; S.undone = null; $('btn-skip').classList.add('hidden'); }
   function startLevel(id) {
     stopTimer();
     S.level = D.levelOf(id);
@@ -370,7 +382,7 @@
     $('card').dataset.practice = st.practice;
     $('sc-name').textContent = sc.label;
     renderCombo(st);
-    $('sc-does').innerHTML = `<b>Cosa fa.</b> ${T(sc, 'does')} <b>Quando serve.</b> ${T(sc, 'where')}`;
+    $('sc-does').innerHTML = `<span class="does-line"><b>Cosa fa:</b> ${T(sc, 'does')}</span><span class="does-line"><b>Quando serve:</b> ${T(sc, 'where')}</span>`;
     $('sc-warn').classList.toggle('hidden', !T(sc, 'warn'));
     $('sc-mismatch').classList.toggle('hidden', !st.demoted);
     $('sc-mismatch-text').textContent = st.demoted ? mismatchText() : '';
@@ -381,10 +393,13 @@
       $('kb-note').textContent = 'Clic sui tasti (o frecce e Invio): Ctrl, Maiusc, Alt e gli altri restano agganciati finché non premi l’ultimo tasto.';
     } else {
       $('field-wrap').classList.remove('hidden');
-      $('sc-task').textContent = st.practice === 'live' ? `Premi la combinazione sulla tua tastiera: la pagina la ferma prima che il browser agisca.` : T(sc, 'task');
+      setupField(sc, st);
+      $('sc-task').textContent = st.practice === 'live' ? `Premi la combinazione sulla tua tastiera: la pagina la ferma prima che il browser agisca.` : S.task;
       $('kb-note').textContent = 'Questa la suoni sulla tua tastiera. La tastiera disegnata mostra dove sono i tasti.';
-      setupField(sc.setup);
     }
+    S.fx = null;
+    S.pasted = null;
+    $('btn-skip').classList.add('hidden');
     status('', '');
     renderKeyboardState();
     // passo simulato: il fuoco va sul nome della scorciatoia (se non è già sulla tastiera disegnata)
@@ -397,29 +412,144 @@
     reveal(true);
     if (st.practice !== 'sim') $('field').focus();
   });
-  function status(text, kind) { const el = $('sc-status'); el.textContent = text; el.dataset.kind = kind; if (text) S.said.push(text); }
+  function status(text, kind) { const el = $('sc-status'); el.textContent = text; el.dataset.kind = kind; if (text && window.DD_SC_LOG) S.said.push(text); }
 
-  /** Campo di prova: testo, selezione e (facoltativo) una modifica fatta col comando del browser, che si può annullare. */
-  function setupField(setup) {
-    const f = $('field');
+  /**
+   * Campo di prova del passo. Di norma un campo nuovo (un textarea appena creato ha la cronologia di Annulla vuota:
+   * cambiare solo `value` non la svuota in Chromium), con testo, selezione e una modifica facoltativa fatta col
+   * comando del browser (execCommand insertText: entra nella cronologia, quindi Annulla e Ripeti la vedono).
+   * Eccezione: un passo con `after` (Ripeti) che arriva subito dopo quel passo (Annulla) fatto in questo campo, col
+   * testo tornato com'era e qualcosa da rifare: il campo resta quello, e Ripeti rifà proprio l'annullamento appena
+   * fatto. Se no il gioco scrive e annulla da sé (e la consegna lo dice). Imposta S.task.
+   */
+  function setupField(sc, st) {
+    const setup = sc.setup;
+    S.task = T(sc, 'task');
+    const prev = setup.after && S.session.steps[st.i - 1];
+    let f = $('field');
+    if (prev && prev.id === setup.after && prev.done && S.undone === prev && f.value === setup.text) {
+      f.focus();
+      if (document.queryCommandEnabled('redo')) return;
+    }
+    const fresh = f.cloneNode(false);
+    S.swapping = true;                 // il vecchio campo perde il fuoco: non è l'utente che esce
+    f.replaceWith(fresh);
+    S.swapping = false;
+    f = fresh;
     f.value = setup.text;
+    f.rows = setup.text.split('\n').length;
     f.focus();
     f.setSelectionRange(setup.sel[0], setup.sel[1]);
-    const prep = setup.prep || '';
-    const m = /^(type|typeUndo):(.*)$/.exec(prep);
+    const m = /^(type|mark|typeUndo):(.*)$/.exec(setup.prep || '');
     if (m) {
-      // execCommand resta l'unico modo per una modifica che il browser sa annullare e ripetere
+      const at = f.selectionStart;
       document.execCommand('insertText', false, m[2]);
+      if (m[1] === 'mark') f.setSelectionRange(at, at + m[2].length);
       if (m[1] === 'typeUndo') document.execCommand('undo');
     }
+    S.prepared = f.value;
+    if (setup.after && setup.alone) S.task = setup.alone;
+    if (setup.want && S.clip != null) {
+      S.task = S.clip === setup.want ? `Nella frase c’è un buco, «___», già selezionato. Incollaci ${D.quote(S.clip)}, che hai appena copiato.`
+        : `${S.task} L’ultima cosa copiata qui è ${D.quote(S.clip)}: incollerai quella.`;
+    }
   }
+  const fieldState = () => { const f = $('field'); return { v: f.value, a: f.selectionStart, b: f.selectionEnd }; };
   const OUT_OF_FIELD = 'Fai clic nel campo di prova per continuare: fuori dal campo i tasti non contano.';
+  // ascoltatori sul contenitore: il campo si ricrea a ogni passo
+  const wrap = $('field-wrap');
   // fuori dal campo l'invito si sospende finché il campo non riprende il fuoco
-  $('field').addEventListener('blur', () => {
+  wrap.addEventListener('focusout', (e) => {
+    if (e.target.id !== 'field' || !e.target.isConnected || S.swapping) return;
     const st = S.view === 'play' && S.session && S.session.step;
     if (st && st.practice !== 'sim' && !S.busy) status(OUT_OF_FIELD, 'hint');
   });
-  $('field').addEventListener('focus', () => { if ($('sc-status').textContent === OUT_OF_FIELD) status('', ''); });
+  wrap.addEventListener('focusin', () => { if ($('sc-status').textContent === OUT_OF_FIELD) status('', ''); });
+  const grab = () => { const f = $('field'); S.clip = f.value.slice(f.selectionStart, f.selectionEnd) || S.clip; };
+  wrap.addEventListener('copy', grab);
+  wrap.addEventListener('cut', grab);
+  // il contenuto incollato si guarda solo mentre serve (effetto di Incolla, attesa dopo Taglia) e poi si azzera
+  wrap.addEventListener('paste', (e) => { if (S.fx || S.after) S.pasted = e.clipboardData ? e.clipboardData.getData('text/plain') : null; });
+  wrap.addEventListener('input', (e) => {
+    if (S.fx) setTimeout(sayEffect, 0);
+    if (S.after) { const paste = e.inputType === 'insertFromPaste'; setTimeout(() => afterInput(paste), 0); }
+  });
+
+  /** Dopo un passo giusto nel campo: che cosa si vede cambiato, detto in una frase (accanto a «Giusto»). */
+  function effectText(fx) {
+    const { sc, before } = fx;
+    const now = fieldState();
+    const ch = D.describeChange(before, now);
+    if (sc.id === 'copia') {
+      return fx.clip != null ? `Negli appunti ora c’è ${D.quote(fx.clip)}; il testo resta dov’è.` : 'Non c’era niente di selezionato: gli appunti non sono cambiati.';
+    }
+    if (ch.kind === 'none') {
+      const why = { annulla: 'non c’era niente da annullare', ripeti: 'non c’era niente da rifare', incolla: 'gli appunti erano vuoti',
+        taglia: 'non c’era niente di selezionato' }[sc.id];
+      return why ? `Il campo però non è cambiato: ${why}.` : '';
+    }
+    if (sc.id === 'incolla' && ch.kind === 'text') {
+      const got = (S.pasted != null ? S.pasted : ch.inserted);
+      const { text, sel, want } = sc.setup;
+      const whole = text.slice(0, sel[0]) + want + text.slice(sel[1]);
+      if (got.trim() === want && now.v !== whole) {
+        return now.v.includes('___') ? `${D.changeText(ch)} Il buco «___» è ancora lì: Incolla mette il testo dove c’è il cursore, o al posto della selezione.`
+          : `${D.changeText(ch)} La frase non è quella attesa: Incolla mette il testo dove c’è il cursore.`;
+      }
+      if (got.trim() === want) return `La frase è completa: al posto di «___» ora c’è ${D.quote(got)}.`;
+      return `Negli appunti c’era ${D.quote(got)}, non ${D.quote(sc.setup.want)}: Incolla mette sempre l’ultima cosa copiata. Lo vedi nel campo.`;
+    }
+    if (sc.id === 'annulla' && ch.kind === 'text' && now.v === sc.setup.text) return `${D.changeText(ch)} Il campo è tornato com’era.`;
+    if (sc.id === 'ripeti' && ch.kind === 'text' && ch.inserted && !ch.removed) return `Rimesso ${D.quote(ch.inserted)}: è tornato quello che avevi annullato.`;
+    return D.changeText(ch);
+  }
+  function sayEffect() {
+    const fx = S.fx;
+    if (!fx || !S.session || S.session.steps[fx.st.i] !== fx.st) return;
+    const t = effectText(fx);
+    status(`${fx.ok}${t ? ' ' + t : ''}`, 'ok');
+    fx.said = t;
+  }
+  /** Taglia fatto: il cursore va dove la parola torna bene, e si aspetta Incolla (o «Vai avanti»). */
+  function startAfter(fx, ses) {
+    const then = fx.sc.setup.then;
+    const f = $('field');
+    const cutOk = S.clip && S.clip.trim() === then.word && !f.value.includes(then.word);
+    if (!cutOk) return false;
+    f.setSelectionRange(then.at, then.at);
+    const before = fieldState();
+    S.after = { ses, st: fx.st, before, whole: before.v.slice(0, then.at) + S.clip + before.v.slice(then.at) };
+    status(`Giusto: ${D.quote(then.word)} è negli appunti. Incollala dopo «${then.after}», dove c’è il cursore.`, 'ok');
+    $('btn-skip').classList.remove('hidden');
+    return true;
+  }
+  /** Input nel campo mentre si aspetta Incolla dopo Taglia. Solo un incolla chiude l'attesa; scrivere o annullare no. */
+  function afterInput(paste) {
+    const af = S.after;
+    if (!af || S.session !== af.ses) return;
+    if (!paste) {
+      status(`Per rimettere ${D.quote(D.byId(af.st.id).setup.then.word)} usa Incolla, o «Vai avanti senza incollare».`, 'hint');
+      return;
+    }
+    const now = fieldState();
+    const ch = D.describeChange(af.before, now);
+    S.after = null;
+    S.pasted = null;
+    $('btn-skip').classList.add('hidden');
+    const word = D.byId(af.st.id).setup.then.word;
+    status(now.v === af.whole ? `Fatto: ${D.quote(word)} è tornata al posto giusto.`
+      : ch.kind === 'text' && ch.inserted.trim() === word ? `${D.changeText(ch)} Non è il posto giusto, ma tagliare e incollare sposta il testo.`
+        : `${D.changeText(ch)} Tagliare e incollare sposta il testo.`, 'ok');
+    advance(af.ses, 1500);
+  }
+  $('btn-skip').addEventListener('mousedown', (e) => e.preventDefault());
+  $('btn-skip').addEventListener('click', () => {
+    const af = S.after;
+    if (!af) return;
+    S.after = null;
+    $('btn-skip').classList.add('hidden');
+    advance(af.ses, 0);
+  });
 
   // ---------- tasti veri ----------
   function onKeyDown(e) {
@@ -448,12 +578,18 @@
       return;
     }
     flashKey(e.code);
+    const before = fieldState();
     const combo = D.comboFor(sc, S.platform);
     if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) {
       if (combo.mods.includes(e.key)) audio.bass(st.chord.notes[0]);
       return;
     }
     if (D.matches(e, sc, S.platform)) {
+      if (st.practice === 'field') {
+        S.fx = { st, sc, before, clip: null };
+        if (sc.id === 'copia' || sc.id === 'taglia') S.clip = null;   // gli eventi copy/cut di questo tasto la riempiono
+        S.pasted = null;
+      }
       success('keys', st.practice === 'live' && !e.defaultPrevented);
       return;
     }
@@ -495,7 +631,25 @@
     else if (st.remedyOf) msg = 'Risolto: la scheda chiusa sarebbe tornata.';
     status(msg, 'ok');
     S.busy = true;
-    const wait = st.practice === 'sim' ? 1100 : 900;
+    if (S.fx && S.fx.st === st) {
+      // il browser fa l'azione dopo questo keydown: l'effetto si guarda subito dopo (e a ogni input)
+      const fx = S.fx;
+      fx.ok = msg;
+      setTimeout(() => {
+        if (fx.clip === null && sc.id === 'copia') fx.clip = S.clip;
+        // Ripeti potrà continuare questo campo solo se Annulla ha tolto proprio la modifica preparata dal gioco
+        if (sc.id === 'annulla') S.undone = fx.before.v === S.prepared && $('field').value === sc.setup.text ? st : null;
+        if (S.fx !== fx) return;
+        if (sc.setup.then && startAfter(fx, ses)) { S.fx = null; return; }
+        sayEffect();
+        advance(ses, 1600);
+      }, 0);
+      return;
+    }
+    advance(ses, st.practice === 'sim' ? 1100 : 900);
+  }
+  /** Al passo dopo (o al riepilogo) fra `wait` ms, se nel frattempo il giro non è cambiato. */
+  function advance(ses, wait) {
     if (S.timer) clearTimeout(S.timer);
     S.timer = setTimeout(() => {
       S.timer = null;

@@ -311,3 +311,44 @@ test('a memoria con un aiuto non vale come «al primo colpo»', () => {
   g.help();
   assert.ok(!g.step.helped, 'nel giro guidato la combinazione è già in vista: nessun aiuto contato');
 });
+
+test('campo di prova: cosa è cambiato, in una frase', () => {
+  const st = (v, a, b = a) => ({ v, a, b });
+  const T1 = 'Il mare è calmo stasera.';
+  // incolla nel buco
+  let ch = S.describeChange(st('Il ___ è calmo stasera.', 3, 6), st(T1, 7));
+  assert.deepEqual([ch.kind, ch.removed, ch.inserted], ['text', '___', 'mare']);
+  assert.equal(S.changeText(ch), 'Al posto di «___» ora c’è «mare».');
+  // annulla e ripeti
+  assert.equal(S.changeText(S.describeChange(st(T1 + ' Domani piove.', 24, 38), st(T1, 24))), 'Tolto «Domani piove.».');
+  assert.equal(S.changeText(S.describeChange(st(T1, 24), st(T1 + ' Domani piove.', 38))), 'Aggiunto «Domani piove.».');
+  // selezione e cursore
+  assert.equal(S.changeText(S.describeChange(st(T1, 0), st(T1, 0, T1.length))), `Selezionato: «${T1}».`);
+  const T2 = 'Scrivere con dieci dita è come suonare il pianoforte.';
+  assert.equal(S.changeText(S.describeChange(st(T2, 0), st(T2, 9))), 'Il cursore ora è qui: «Scrivere ▏con dieci dita è».');
+  assert.equal(S.changeText(S.describeChange(st(T2, 8), st(T2, T2.length))), 'Il cursore ora è in fondo alla riga.');
+  assert.equal(S.changeText(S.describeChange(st(T2 + '\n' + T1, 60), st(T2 + '\n' + T1, 0))), 'Il cursore ora è all’inizio del testo.');
+  // niente di cambiato; testo lungo tagliato
+  assert.equal(S.describeChange(st(T1, 3), st(T1, 3)).kind, 'none');
+  assert.equal(S.changeText(S.describeChange(st(T1, 3), st(T1, 3))), '');
+  assert.equal(S.quote('a'.repeat(50)).length, 42);
+  assert.equal(S.quote(' '), '«spazio»');
+});
+
+test('livello del testo: ogni passo dal vivo parte da un campo in cui l’effetto si vede', () => {
+  const T = (id) => S.byId(id).setup;
+  const inc = T('incolla');
+  assert.equal(inc.text.slice(inc.sel[0], inc.sel[1]), '___', 'Incolla: il buco è selezionato');
+  assert.equal(inc.text.replace('___', inc.want), T('copia').text, 'la parola copiata completa la frase');
+  assert.equal(T('copia').text.slice(...T('copia').sel), inc.want);
+  const cut = T('taglia');
+  const cutWord = cut.text.slice(cut.sel[0], cut.sel[1]);
+  assert.equal(cutWord.trim(), cut.then.word);
+  const rest = cut.text.slice(0, cut.sel[0]) + cut.text.slice(cut.sel[1]);
+  assert.equal(rest.slice(0, cut.then.at) + cutWord + rest.slice(cut.then.at), 'Il mare è calmo stasera.', 'tagliata e rimessa al posto giusto');
+  assert.match(T('annulla').prep, /^mark:/, 'Annulla: la modifica del gioco è evidenziata');
+  assert.equal(T('ripeti').after, 'annulla');
+  assert.equal(T('ripeti').prep.slice(9), T('annulla').prep.slice(5), 'Ripeti rimette quello che Annulla ha tolto');
+  const order = S.giro('testo', 'pc').map((s) => s.id);
+  for (let i = 0; i < order.length; i++) if (order[i] === 'ripeti') assert.equal(order[i - 1], 'annulla', 'Ripeti viene sempre subito dopo Annulla');
+});

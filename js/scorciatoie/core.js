@@ -326,6 +326,52 @@
     return `${miss === 1 ? '1 scorciatoia' : miss + ' scorciatoie'} da ripassare a memoria: rifai il livello e vedrai che entrano.`;
   }
 
+  // ---------- effetto nel campo di prova ----------
+  /** Testo tra virgolette per i messaggi: spazi ai bordi tolti, a capo come ↵, tagliato se lungo. */
+  function quote(s, max = 40) {
+    let t = String(s).replace(/\n/g, ' ↵ ').trim();
+    if (!t) return s ? '«spazio»' : '«»';
+    if (t.length > max) t = t.slice(0, max - 1) + '…';
+    return `«${t}»`;
+  }
+  /**
+   * Cosa è cambiato nel campo tra `before` e `after` ({ v: testo, a: inizio selezione, b: fine }):
+   * { kind: 'none' } | { kind: 'text', removed, inserted } | { kind: 'select', text } | { kind: 'caret', left, right }.
+   */
+  function describeChange(before, after) {
+    if (before.v !== after.v) {
+      const x = before.v, y = after.v;
+      let p = 0;
+      while (p < x.length && p < y.length && x[p] === y[p]) p++;
+      let s = 0;
+      while (s < x.length - p && s < y.length - p && x[x.length - 1 - s] === y[y.length - 1 - s]) s++;
+      return { kind: 'text', removed: x.slice(p, x.length - s), inserted: y.slice(p, y.length - s) };
+    }
+    if (after.a !== after.b) {
+      if (before.a === after.a && before.b === after.b) return { kind: 'none' };
+      return { kind: 'select', text: after.v.slice(after.a, after.b) };
+    }
+    if (before.a === after.a && before.b === after.b) return { kind: 'none' };
+    return { kind: 'caret', left: after.v.slice(Math.max(0, after.a - 18), after.a), right: after.v.slice(after.a, after.a + 18), at: after.a, len: after.v.length, lines: after.v.split('\n').length };
+  }
+  /** La stessa cosa in una frase («Tolto «stasera».», «Il cursore ora è qui: «Scrivere ▏con»»), o '' se niente è cambiato. */
+  function changeText(ch) {
+    if (!ch || ch.kind === 'none') return '';
+    if (ch.kind === 'text') {
+      if (ch.removed && ch.inserted) return `Al posto di ${quote(ch.removed)} ora c’è ${quote(ch.inserted)}.`;
+      return ch.inserted ? `Aggiunto ${quote(ch.inserted)}.` : `Tolto ${quote(ch.removed)}.`;
+    }
+    if (ch.kind === 'select') return `Selezionato: ${quote(ch.text, 60)}.`;
+    const where = ch.lines > 1 ? 'del testo' : 'della riga';
+    if (ch.at === 0) return `Il cursore ora è all’inizio ${where}.`;
+    if (ch.at === ch.len) return `Il cursore ora è in fondo ${where === 'del testo' ? 'al testo' : 'alla riga'}.`;
+    // contesto tagliato a parole intere: «…con dieci▏dita è…»
+    let l = ch.left.split('\n').pop(), r = ch.right.split('\n')[0];
+    if (l.length < ch.at && l.includes(' ')) l = l.slice(l.indexOf(' ') + 1);
+    if (ch.at + r.length < ch.len && r.includes(' ')) r = r.slice(0, r.lastIndexOf(' '));
+    return `Il cursore ora è qui: «${l}▏${r}».`;
+  }
+
   // ---------- progressi ----------
   const STORE_KEY = 'dieciDita.scorciatoie.v1';
   function emptyStore() { return { v: 1, platform: null, layout: null, hands: true, levels: {}, shortcuts: {} }; }
@@ -364,7 +410,7 @@
     detectPlatform, comboFor, combosFor, normKey, isAltGr, isOptionTyping, eventCombo, sameCombo, matches, isShortcutLike, findShortcut,
     shouldPrevent, practiceFor, mismatch, textFor,
     parts, label, keyLabel, keyCode, modCode, keyInfo, fingersFor, fingerText, playable, CHORDS, chordFor, levelOf, shortcutsFor, giro,
-    Session, summaryText, STORE_KEY, emptyStore, cleanStore, recordRun, byId: byIdOf, FINGER_LONG,
+    Session, summaryText, quote, describeChange, changeText, STORE_KEY, emptyStore, cleanStore, recordRun, byId: byIdOf, FINGER_LONG,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = { ...DATA, ...api };
   root.DDSc = Object.assign(root.DDSc || {}, api);

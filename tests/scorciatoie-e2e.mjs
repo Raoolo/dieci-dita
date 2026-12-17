@@ -35,16 +35,17 @@ if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name + '.png'), timeout: 120000 }); };
 
 /** Apre la pagina. hands: '2d' | '3d'; platform: 'pc' | 'mac'; fast: passi senza attesa. */
-async function open({ viewport = { width: 1366, height: 768 }, hands = '2d', platform = 'pc', detected = null, fast = true, url = PAGE, seed = null, perms = true, ready = () => window.DDScApp } = {}) {
+async function open({ viewport = { width: 1366, height: 768 }, hands = '2d', platform = 'pc', detected = null, fast = true, url = PAGE, seed = null, perms = true, log = true, ready = () => window.DDScApp } = {}) {
   const ctx = await browser.newContext({ viewport });
   if (perms) await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
-  await ctx.addInitScript(([h, p, f, k, s, d]) => {
+  await ctx.addInitScript(([h, p, f, k, s, d, l]) => {
+    if (l) window.DD_SC_LOG = true;   // registro dei messaggi di stato (S.said): solo nei test
     window.DD_HANDS_FORCE = h; window.DD_HANDS_NO_GUARD = true; if (p) window.DD_SC_PLATFORM = p; if (d) window.DD_SC_DETECTED = d; if (f) window.DD_SC_FAST = true;
     if (s && !sessionStorage.getItem('seeded')) { localStorage.setItem(k, JSON.stringify(s)); sessionStorage.setItem('seeded', '1'); }
     // registro: ogni keydown arriva qui dopo gli ascoltatori della pagina (bolla su window), con defaultPrevented
     window.__keys = [];
     window.addEventListener('keydown', (e) => window.__keys.push({ key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey, prevented: e.defaultPrevented }));
-  }, [hands, platform, fast, KEY, seed, detected]);
+  }, [hands, platform, fast, KEY, seed, detected, log]);
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
@@ -121,26 +122,56 @@ console.log('Livello 1 dal vivo: seleziona tutto, copia, incolla, taglia, annull
   check(/non è «Copia»/.test(await page.textContent('#sc-status')), 'messaggio di errore chiaro');
   await page.keyboard.press('Control+c');
   await waitIdx(page, 2);
+  check(await H(page, () => DDScApp.S.said.some((t) => /appunti ora c’è «mare»/.test(t))), 'Copia dice cosa c’è negli appunti: «mare»');
+  // Incolla: frase con il buco selezionato, la parola copiata lo riempie
   check((await step(page)).id === 'incolla', 'passo 3: Incolla');
+  f = await field(page);
+  check(f.v === 'Il ___ è calmo stasera.' && f.v.slice(f.a, f.b) === '___', 'Incolla parte da una frase col buco selezionato');
+  check(/Incollaci «mare», che hai appena copiato/.test(await page.textContent('#sc-task')), 'la consegna ricorda la parola copiata: ' + await page.textContent('#sc-task'));
   await page.keyboard.press('Control+v');
   f = await field(page);
-  check(f.v === 'Il mare è calmo stasera. mare', 'Ctrl+V ha incollato «mare» copiato prima: ' + JSON.stringify(f.v));
+  check(f.v === 'Il mare è calmo stasera.', 'Ctrl+V completa la frase: ' + JSON.stringify(f.v));
   await waitIdx(page, 3);
+  check(await H(page, () => DDScApp.S.said.some((t) => /frase è completa/.test(t))), 'la pagina dice che la frase è completa');
+  // Taglia: la parola fuori posto sparisce, poi si rimette al posto giusto con Incolla
   check((await step(page)).id === 'taglia', 'passo 4: Taglia');
-  await page.keyboard.press('Control+x');
   f = await field(page);
-  check(f.v === 'Il mare è stasera.', 'Ctrl+X ha tolto «calmo »: ' + JSON.stringify(f.v));
-  await waitIdx(page, 4);
-  check((await step(page)).id === 'annulla', 'passo 5: Annulla');
-  check((await field(page)).v === 'Il mare è calmo stasera.!!!', 'modifica preparata da annullare');
+  check(f.v === 'Il mare è stasera calmo.' && f.v.slice(f.a, f.b) === ' calmo', 'Taglia parte da «calmo» fuori posto e selezionata');
+  await page.keyboard.press('Control+x');
+  await page.waitForFunction(() => !!DDScApp.S.after);
+  f = await field(page);
+  check(f.v === 'Il mare è stasera.' && f.a === 9 && f.b === 9, 'Ctrl+X: «calmo» sparita, cursore dopo «è»: ' + JSON.stringify(f));
+  check(await page.isVisible('#btn-skip') && /Incollala dopo «è»/.test(await page.textContent('#sc-status')), 'la pagina invita a rimetterla con Incolla');
+  const fitCut = await H(page, () => ({ kb: document.getElementById('fake-kb').getBoundingClientRect().bottom, vh: innerHeight }));
+  check(fitCut.kb <= fitCut.vh + 1, `1366: col messaggio e «Vai avanti» la tastiera resta in vista (${Math.round(fitCut.kb)} ≤ ${fitCut.vh})`);
+  check((await idx(page)) === 4 && (await step(page)).id === 'annulla', 'il passo Taglia conta già');
+  await page.keyboard.press('Control+v');
+  f = await field(page);
+  check(f.v === 'Il mare è calmo stasera.', 'Ctrl+V la rimette al posto giusto: ' + JSON.stringify(f.v));
+  await page.waitForFunction(() => !DDScApp.S.busy && DDScApp.S.session.idx === 4);
+  check(await H(page, () => DDScApp.S.said.some((t) => /tornata al posto giusto/.test(t))), 'la pagina dice che la parola è tornata');
+  // Annulla: una modifica evidenziata appena fatta, Ctrl+Z la toglie
+  f = await field(page);
+  check(f.v === 'Il mare è calmo stasera. Domani piove.' && f.v.slice(f.a, f.b) === ' Domani piove.', 'Annulla parte da una modifica appena fatta ed evidenziata');
   await page.keyboard.press('Control+z');
-  check((await field(page)).v === 'Il mare è calmo stasera.', 'Ctrl+Z ha annullato davvero');
+  check((await field(page)).v === 'Il mare è calmo stasera.', 'Ctrl+Z toglie proprio quella modifica');
   await waitIdx(page, 5);
+  check(await H(page, () => DDScApp.S.said.some((t) => /Tolto «Domani piove\.».*com’era/.test(t))), 'la pagina dice cosa ha tolto');
+  // Ripeti: segue l'annullamento appena fatto nello stesso campo
   check((await step(page)).id === 'ripeti', 'passo 6: Ripeti');
-  await page.keyboard.press('Control+Shift+z');
-  check((await field(page)).v === 'Il mare è calmo stasera. Davvero.', 'Ctrl+Maiusc+Z ha ripetuto davvero');
+  check((await field(page)).v === 'Il mare è calmo stasera.' && /Hai appena annullato/.test(await page.textContent('#sc-task')), 'Ripeti continua dal campo di Annulla');
+  await page.keyboard.press('Control+y');
+  check((await field(page)).v === 'Il mare è calmo stasera. Domani piove.', 'Ctrl+Y rimette la modifica annullata');
   await waitIdx(page, 6);
+  check(await H(page, () => DDScApp.S.said.some((t) => /Rimesso «Domani piove\.»/.test(t))), 'la pagina dice cosa è tornato');
   check((await step(page)).id === 'cancella-parola', 'passo 7: Cancella una parola');
+  f = await field(page);
+  check(f.v === 'Il mare è calmo stasera.' && f.a === f.v.length - 1, 'Cancella una parola parte col cursore dopo «stasera»');
+  await page.keyboard.press('Control+Backspace');
+  check((await field(page)).v === 'Il mare è calmo .', 'Ctrl+Backspace toglie «stasera»: ' + (await field(page)).v);
+  await waitIdx(page, 7);
+  check(await H(page, () => DDScApp.S.said.some((t) => /Tolto «stasera»/.test(t))), 'la pagina dice cosa ha cancellato');
+  check((await step(page)).pass === 2, 'poi il giro a memoria');
   // le scorciatoie del campo non si fermano mai; quelle del browser nel campo sì (Ctrl+S per sbaglio)
   const kk = await H(page, () => window.__keys.filter((k) => k.ctrl && /^[acvxz]$/i.test(k.key)).map((k) => k.prevented));
   check(kk.length >= 6 && kk.every((p) => !p), 'copia, incolla, taglia, annulla, seleziona tutto: mai fermate dalla pagina');
@@ -148,11 +179,254 @@ console.log('Livello 1 dal vivo: seleziona tutto, copia, incolla, taglia, annull
   check(await H(page, () => window.__keys.at(-1).prevented), 'Ctrl+S per sbaglio nel campo: fermata (niente finestra di salvataggio)');
   // Bloc Maiusc e accordi: il registro audio ha basso e accordi
   const log = await H(page, () => DDScApp.audio.log.map((e) => e.type));
-  check(log.includes('bass') && log.filter((t) => t === 'chord').length === 6, 'Ctrl tenuto suona il basso, ogni scorciatoia giusta un accordo: ' + log.join(','));
+  check(log.includes('bass') && log.filter((t) => t === 'chord').length === 7, 'Ctrl tenuto suona il basso, ogni scorciatoia giusta un accordo: ' + log.join(','));
   // AltGr (Ctrl+Alt su Windows) per scrivere @ non conta mai
   const e0 = (await step(page)).errors;
   await page.keyboard.press('Control+Alt+KeyQ');
   check((await step(page)).errors === e0, 'Ctrl+Alt (AltGr) ignorato');
+  check(errors.length === 0, 'nessun errore: ' + errors.join(' | '));
+  await ctx.close();
+}
+
+// ====================== Campo di prova: l'effetto si vede ======================
+/** Suona la combinazione del passo dal vivo e aspetta il passo dopo. */
+async function playField(page, keys) { const n = await idx(page); await page.keyboard.press(keys); await waitIdx(page, n + 1); }
+const said = (page, re) => H(page, ([src, fl]) => DDScApp.S.said.some((t) => new RegExp(src, fl).test(t)), [re.source, re.flags]);
+
+console.log('Campo di prova: la scheda separa «Cosa fa» e «Quando serve»; il giro a memoria resta coerente');
+{
+  const { page, ctx, errors } = await open();
+  await page.click('[data-start="testo"]');
+  const lines = await page.$$eval('#sc-does .does-line', (ls) => ls.map((l) => [l.textContent, Math.round(l.getBoundingClientRect().top)]));
+  check(lines.length === 2 && /^Cosa fa:/.test(lines[0][0]) && /^Quando serve:/.test(lines[1][0]) && lines[1][1] > lines[0][1], '«Cosa fa:» e, a capo, «Quando serve:»: ' + JSON.stringify(lines));
+  // giro guidato veloce
+  await playField(page, 'Control+a');
+  await playField(page, 'Control+c');
+  await playField(page, 'Control+v');
+  await page.keyboard.press('Control+x');
+  await page.waitForFunction(() => !!DDScApp.S.after);
+  await page.click('#btn-skip');
+  await waitIdx(page, 4);
+  check((await step(page)).id === 'annulla' && !(await page.isVisible('#btn-skip')), '«Vai avanti senza incollare» porta ad Annulla');
+  await playField(page, 'Control+z');
+  await playField(page, 'Control+y');
+  await playField(page, 'Control+Backspace');
+  // a memoria: stessa storia, stessi effetti
+  check((await step(page)).pass === 2, 'giro a memoria');
+  await playField(page, 'Control+a');
+  await playField(page, 'Control+c');
+  check((await field(page)).v === 'Il ___ è calmo stasera.', 'a memoria Incolla ha di nuovo il buco');
+  await playField(page, 'Control+v');
+  check(await said(page, /frase è completa: al posto di «___» ora c’è «mare»/), 'a memoria la frase si completa');
+  await page.keyboard.press('Control+x');
+  await page.waitForFunction(() => !!DDScApp.S.after);
+  await page.keyboard.press('Control+v');
+  await page.waitForFunction(() => !DDScApp.S.busy && DDScApp.S.session.idx === 11);
+  check((await field(page)).v.startsWith('Il mare è calmo stasera.'), 'a memoria Taglia e poi Incolla: ' + (await field(page)).v);
+  await playField(page, 'Control+z');
+  check((await step(page)).id === 'ripeti' && /Hai appena annullato/.test(await page.textContent('#sc-task')), 'a memoria Ripeti segue l’annullamento appena fatto');
+  await page.keyboard.press('Control+Shift+z');
+  check((await field(page)).v === 'Il mare è calmo stasera. Domani piove.', 'Ctrl+Maiusc+Z rimette la modifica');
+  await waitIdx(page, 13);
+  await page.keyboard.press('Control+Backspace');
+  await page.waitForSelector('#summary:not(.hidden)');
+  check(/A memoria al primo colpo\s*7 su 7/.test(await page.textContent('#su-numbers')), 'riepilogo: 7 su 7 a memoria');
+  check(errors.length === 0, 'nessun errore: ' + errors.join(' | '));
+  await ctx.close();
+}
+
+console.log('Campo di prova: se negli appunti c’è altro, il gioco lo dice e la frase lo mostra');
+{
+  const { page, ctx, errors } = await open();
+  await page.click('[data-start="testo"]');
+  await playField(page, 'Control+a');
+  // al passo Copia si copia «calmo» invece di «mare»
+  await H(page, () => document.getElementById('field').setSelectionRange(10, 15));
+  await playField(page, 'Control+c');
+  check(await said(page, /appunti ora c’è «calmo»/), 'Copia dice cosa è stato copiato davvero');
+  check(/ultima cosa copiata qui è «calmo»: incollerai quella/.test(await page.textContent('#sc-task')), 'la consegna di Incolla avvisa: ' + await page.textContent('#sc-task'));
+  await page.keyboard.press('Control+v');
+  check((await field(page)).v === 'Il calmo è calmo stasera.', 'incollato «calmo» nel buco');
+  await waitIdx(page, 3);
+  check(await said(page, /Negli appunti c’era «calmo», non «mare»/), 'il gioco dice che negli appunti c’era altro');
+  check((await step(page)).errors === 0 && (await step(page)).id === 'taglia', 'non è una stonatura: Incolla ha funzionato');
+  await ctx.close();
+  // appunti cambiati fuori dal gioco
+  const o = await open();
+  await o.page.click('[data-start="testo"]');
+  await playField(o.page, 'Control+a');
+  await playField(o.page, 'Control+c');
+  await H(o.page, () => navigator.clipboard.writeText('gatto'));
+  await o.page.keyboard.press('Control+v');
+  check((await field(o.page)).v === 'Il gatto è calmo stasera.', 'appunti con «gatto»: si vede nella frase');
+  await waitIdx(o.page, 3);
+  check(await said(o.page, /Negli appunti c’era «gatto», non «mare»/), 'e il gioco lo dice');
+  check(errors.length === 0 && o.errors.length === 0, 'nessun errore: ' + [...errors, ...o.errors].join(' | '));
+  await o.ctx.close();
+}
+
+console.log('Campo di prova: Ripeti senza l’annullamento appena fatto: il gioco scrive e annulla, e lo dice');
+{
+  const { page, ctx, errors } = await open({ fast: false });
+  await page.click('[data-start="testo"]');
+  await H(page, () => { const S = DDScApp.S; S.session.idx = 4; DDScApp.renderStep(); });
+  check((await step(page)).id === 'annulla', 'passo Annulla');
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(150);
+  await page.keyboard.type('x');                 // durante l'attesa: la cronologia di Ripeti si perde
+  await page.waitForFunction(() => DDScApp.S.session.idx === 5 && !DDScApp.S.busy);
+  check(/ha scritto «\s?Domani piove\.» e l’ha subito annullato/.test(await page.textContent('#sc-task')), 'consegna da capo: ' + await page.textContent('#sc-task'));
+  check((await field(page)).v === 'Il mare è calmo stasera.', 'campo pronto da rifare');
+  await page.keyboard.press('Control+y');
+  check((await field(page)).v === 'Il mare è calmo stasera. Domani piove.', 'Ctrl+Y rimette quello che il gioco ha annullato');
+  // niente da annullare: la combinazione conta, il gioco dice che il campo non è cambiato
+  await page.waitForFunction(() => !DDScApp.S.busy);
+  await H(page, () => { const S = DDScApp.S; S.session.idx = 4; DDScApp.renderStep();
+    const f = document.getElementById('field'); const c = f.cloneNode(false); f.replaceWith(c); c.value = 'Il mare è calmo stasera.'; c.focus(); });
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(100);
+  check(/non c’era niente da annullare/.test(await page.textContent('#sc-status')), 'Annulla a vuoto: ' + await page.textContent('#sc-status'));
+  check(errors.length === 0, 'nessun errore: ' + errors.join(' | '));
+  await ctx.close();
+}
+
+console.log('Review campo: cambio tastiera dopo Taglia, Incolla fuori posto, Ripeti con un’altra cronologia, appunti e registro');
+{
+  // 1. cambio tastiera mentre si aspetta Incolla dopo Taglia: l'attesa resta, poi Incolla e il primo Annulla contano
+  const { page, ctx, errors } = await open();
+  await page.click('[data-start="testo"]');
+  await playField(page, 'Control+a');
+  await playField(page, 'Control+c');
+  await playField(page, 'Control+v');
+  await page.keyboard.press('Control+x');
+  await page.waitForFunction(() => !!DDScApp.S.after);
+  await page.click('[data-layout="us"]');
+  await page.waitForTimeout(100);
+  check(await H(page, () => !!DDScApp.S.after && DDScApp.S.busy) && await page.isVisible('#btn-skip'), 'dopo il cambio di tastiera si aspetta ancora Incolla, con «Vai avanti»');
+  check((await field(page)).v === 'Il mare è stasera.', 'il campo di Taglia resta quello: ' + (await field(page)).v);
+  await H(page, () => { const f = document.getElementById('field'); f.focus(); f.setSelectionRange(9, 9); });
+  await page.keyboard.press('Control+v');
+  await page.waitForFunction(() => !DDScApp.S.busy && DDScApp.S.session.idx === 4);
+  check(await said(page, /tornata al posto giusto/), 'Incolla dopo il cambio di tastiera rimette la parola');
+  check((await field(page)).v === 'Il mare è calmo stasera. Domani piove.', 'Annulla parte dal suo campo preparato: ' + (await field(page)).v);
+  await playField(page, 'Control+z');
+  check(await said(page, /Tolto «Domani piove\.».*com’era/), 'il primo Annulla dopo il cambio conta e dice cosa ha tolto');
+  check(errors.length === 0, 'nessun errore: ' + errors.join(' | '));
+  await ctx.close();
+}
+{
+  // 2. Incolla: la frase giusta conta, non solo la parola incollata
+  const { page, ctx, errors } = await open();
+  await page.click('[data-start="testo"]');
+  await playField(page, 'Control+a');
+  await playField(page, 'Control+c');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Control+v');
+  check((await field(page)).v === 'Il ___ è calmo stasera.mare', 'Fine e poi Incolla: «mare» in fondo');
+  await waitIdx(page, 3);
+  check(!(await said(page, /frase è completa/)), 'non si dice «frase completa» se il buco è ancora lì');
+  check(await said(page, /buco «___» è ancora lì/), 'si dice che il buco è rimasto: ' + await H(page, () => DDScApp.S.said.at(-1)));
+  check(await H(page, () => DDScApp.S.pasted === null), 'finito Incolla, il contenuto incollato non resta in memoria');
+  // Taglia, una lettera scritta per sbaglio: si aspetta ancora Incolla
+  await page.keyboard.press('Control+x');
+  await page.waitForFunction(() => !!DDScApp.S.after);
+  await page.keyboard.type('k');
+  await page.waitForTimeout(80);
+  check(await H(page, () => !!DDScApp.S.after) && await page.isVisible('#btn-skip'), 'una lettera scritta non chiude l’attesa di Incolla');
+  await page.keyboard.press('Backspace');
+  // Home e Incolla: «calmo» all'inizio non è il posto giusto
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('Control+v');
+  await page.waitForFunction(() => !DDScApp.S.after);
+  check((await field(page)).v === ' calmoIl mare è stasera.', 'incollata all’inizio: ' + (await field(page)).v);
+  check(!(await said(page, /tornata al posto giusto/)), 'non si dice «al posto giusto» se la frase è un’altra');
+  check(await said(page, /non è il posto giusto|Tagliare e incollare sposta il testo/i), 'si dice cosa è successo: ' + await H(page, () => DDScApp.S.said.at(-1)));
+  await page.waitForFunction(() => !DDScApp.S.busy && DDScApp.S.session.idx === 4);
+  check(await H(page, () => DDScApp.S.pasted === null), 'finita l’attesa, niente appunti in memoria');
+  // 3. Annulla da menu, poi X, poi Ctrl+Z: la cronologia rifarebbe X, quindi Ripeti si prepara da capo
+  await H(page, () => { const f = document.getElementById('field'); f.focus(); document.execCommand('undo'); });
+  check((await field(page)).v === 'Il mare è calmo stasera.', 'annullato col menu (fuori dalla combinazione)');
+  await page.keyboard.press('End');
+  await page.keyboard.type('X');
+  await page.keyboard.press('Control+z');
+  await waitIdx(page, 5);
+  check((await step(page)).id === 'ripeti', 'passo Ripeti');
+  check(/ha scritto «\s?Domani piove\.» e l’ha subito annullato/.test(await page.textContent('#sc-task')), 'Ripeti si prepara da capo: ' + await page.textContent('#sc-task'));
+  await page.keyboard.press('Control+y');
+  check((await field(page)).v === 'Il mare è calmo stasera. Domani piove.', 'Ctrl+Y rifà proprio «Domani piove.»: ' + (await field(page)).v);
+  check(errors.length === 0, 'nessun errore: ' + errors.join(' | '));
+  await ctx.close();
+}
+{
+  // 4. senza il segnale dei test, la pagina non tiene il registro dei messaggi; gli appunti incollati non restano fuori dal passo
+  const { page, ctx, errors } = await open({ log: false });
+  await page.click('[data-start="testo"]');
+  await playField(page, 'Control+a');
+  await playField(page, 'Control+c');
+  await page.keyboard.press('Control+v');
+  await page.waitForTimeout(50);
+  check(await H(page, () => DDScApp.S.said.length === 0), 'registro dei messaggi vuoto fuori dai test');
+  await waitIdx(page, 3);
+  await page.click('#btn-back').catch(() => {});
+  await H(page, () => { const f = document.getElementById('field'); f.focus(); });
+  check(await H(page, () => DDScApp.S.pasted === null), 'niente contenuto incollato in memoria');
+  check(errors.length === 0, 'nessun errore: ' + errors.join(' | '));
+  await ctx.close();
+}
+
+console.log('Campo di prova: movimento e selezione partono da uno stato in cui l’effetto si vede, e lo dicono');
+{
+  const { page, ctx, errors } = await open();
+  await page.click('[data-start="muoversi"]');
+  const want = [
+    ['Control+ArrowRight', /cursore ora è qui: «Scrivere ?▏ ?con/],          // Windows: inizio della parola dopo; Linux: fine della parola
+    ['Control+ArrowLeft', /cursore ora è qui: «.*il ▏pianoforte/],
+    ['End', /cursore ora è in fondo alla riga/],
+    ['Home', /cursore ora è all’inizio della riga/],
+    ['Shift+ArrowRight', /Selezionato: «S»/],
+    ['Control+Shift+ArrowRight', /Selezionato: «Scrivere/],
+    ['Shift+End', /Selezionato: «con dieci dita è come suonare il pianoforte\.»/],
+    ['Control+Home', /cursore ora è all’inizio del testo/],
+    ['Control+End', /cursore ora è in fondo al testo/],
+  ];
+  for (const [keys, re] of want) {
+    const st = await step(page);
+    const before = await field(page);
+    await playField(page, keys);
+    check(await said(page, re), `${st.id}: ${keys} da ${before.a}-${before.b}: ` + await H(page, () => DDScApp.S.said.at(-1)));
+  }
+  check(errors.length === 0, 'nessun errore: ' + errors.join(' | '));
+  await ctx.close();
+}
+
+if (SHOTS) {
+  console.log('Campo di prova: schermate prima e dopo (Incolla, Taglia, Annulla, Ripeti, Cancella una parola)');
+  const { page, ctx, errors } = await open({ fast: false });
+  await page.click('[data-start="testo"]');
+  const until = (n) => page.waitForFunction((n) => DDScApp.S.session.idx === n && !DDScApp.S.busy, n);
+  await page.keyboard.press('Control+a'); await until(1);
+  await page.keyboard.press('Control+c'); await until(2);
+  await shot(page, 'campo-1-incolla-prima');
+  await page.keyboard.press('Control+v'); await page.waitForTimeout(250);
+  await shot(page, 'campo-2-incolla-dopo');
+  await until(3);
+  await shot(page, 'campo-3-taglia-prima');
+  await page.keyboard.press('Control+x'); await page.waitForFunction(() => !!DDScApp.S.after); await page.waitForTimeout(150);
+  await shot(page, 'campo-4-taglia-dopo');
+  await page.keyboard.press('Control+v'); await page.waitForTimeout(250);
+  await shot(page, 'campo-5-taglia-rimessa');
+  await until(4);
+  await shot(page, 'campo-6-annulla-prima');
+  await page.keyboard.press('Control+z'); await page.waitForTimeout(250);
+  await shot(page, 'campo-7-annulla-dopo');
+  await until(5);
+  await shot(page, 'campo-8-ripeti-prima');
+  await page.keyboard.press('Control+y'); await page.waitForTimeout(250);
+  await shot(page, 'campo-9-ripeti-dopo');
+  await until(6);
+  await shot(page, 'campo-10-cancella-parola-prima');
+  await page.keyboard.press('Control+Backspace'); await page.waitForTimeout(250);
+  await shot(page, 'campo-11-cancella-parola-dopo');
   check(errors.length === 0, 'nessun errore: ' + errors.join(' | '));
   await ctx.close();
 }

@@ -264,6 +264,29 @@ body[data-drag="on"] .score, .score:active { cursor: grabbing; }
 .col.done .dur { background: var(--ink-done); opacity: .6; }
 .col.current .dur { opacity: 1; }
 .dur-fill { position: absolute; inset: 0; background: var(--brass); transform-origin: 0 50%; transform: scaleX(0); }
+/* travatura (passo regolare): sotto le note più corte della durata più frequente una linea all'altezza della barretta
+   unisce le note corte vicine, come sullo spartito; due linee per i valori ancora più corti. La barretta sta sopra. */
+.col .dur { z-index: 1; }
+.col .beam { display: none; }
+.score.even .col[data-beam] .beam {
+  display: block; position: absolute; left: calc(var(--step) * .22); bottom: 0; height: var(--dur-h); width: var(--bw, 0);
+  background: linear-gradient(var(--bm-ink, var(--ink-soft)), var(--bm-ink, var(--ink-soft))) 0 50% / 100% 2px no-repeat; pointer-events: none;
+}
+.score.even .col[data-beam="2"] .beam {
+  background: linear-gradient(var(--bm-ink, var(--ink-soft)), var(--bm-ink, var(--ink-soft))) 0 0 / 100% 2px no-repeat,
+    linear-gradient(var(--bm-ink, var(--ink-soft)), var(--bm-ink, var(--ink-soft))) 0 100% / 100% 2px no-repeat;
+}
+.score.even .col.lyr[data-beam] .beam { left: 0; }
+.col.done .beam { --bm-ink: var(--ink-done); }
+/* preavviso del passaggio più fitto: etichetta ferma sopra la prima nota (anche con movimento ridotto) */
+.dense-mark {
+  position: absolute; left: calc(50% - var(--step) * .42); top: -.6rem; z-index: 2; display: inline-flex; align-items: center; gap: .2rem;
+  padding: .02rem .4rem .04rem .3rem; border-radius: 999px; white-space: nowrap; pointer-events: none;
+  font: 600 .74rem/1.2 var(--body); font-style: normal; letter-spacing: .01em; color: var(--ink);
+  background: var(--sheet-solid, var(--paper)); box-shadow: 0 0 0 1.5px var(--ink-soft);
+}
+.dense-mark::before { content: "»"; font-size: 1rem; line-height: .8; color: var(--ink); }
+.col.done .dense-mark { opacity: .55; }
 .col.measure::before, .col.phrase-start::before {
   content: ""; position: absolute; left: calc(var(--step) * -.33); top: 0; height: var(--staff); width: 1px; background: #2a1b0533;
 }
@@ -887,6 +910,9 @@ body:not([data-tmode="segui"]) .tempo-live { display: none; }
 .tempo-live::after { content: ""; width: 0; height: 0; border: .32rem solid transparent; opacity: 0; transition: opacity .3s; }
 .tempo-live[data-trend="up"]::after { border-bottom: .45rem solid var(--f-lm); border-top-width: 0; opacity: 1; }
 .tempo-live[data-trend="down"]::after { border-top: .45rem solid var(--brass-deep); border-bottom-width: 0; opacity: 1; }
+/* passaggio fitto: lo scorrimento rallenta per qualche nota, l'indicatore lo dice */
+.tempo-live[data-dense="on"] .tl-wpm { font-weight: 600; }
+.tempo-live[data-dense="on"] .tl-fill { background: var(--brass-deep); }
 
 /* ======================================================================================================
  * Il maestro: nota a margine in alto a sinistra del leggio, sopra le note già suonate (che sfumano)
