@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, launchOptions } from './pw.mjs';
+import DITA from '../js/dita.js';   // colori delle dita: unica tabella
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS = process.env.SHOTS || '';
@@ -123,7 +124,7 @@ console.log('Dita colorate');
   await frame();
   const u = await H(() => { const L = window.DDSuonaApp.hands3d.hands.left.material.userData.u; return { tint: L.uTintAll.value, index: '#' + L.uFC.value[2].getHexString(), pinky: '#' + L.uFC.value[5].getHexString() }; });
   check(u.tint > 0.3 && u.tint <= 0.6, `tinta tenue (${u.tint})`);
-  check(u.index === '#e2b45c' && u.pinky === '#b78ad8', `ogni dito nel colore del gioco (indice ${u.index}, mignolo ${u.pinky})`);
+  check(u.index === DITA.FILL.li && u.pinky === DITA.FILL.lp, `ogni dito nel colore del gioco (indice ${u.index}, mignolo ${u.pinky})`);
   await H(() => { const h = window.DDSuonaApp.hands3d; h.setLook({ style: 'piene', opacity: 0.6 }); h.renderAt(5); });
   check(await H(() => window.DDSuonaApp.hands3d.hands.left.material.userData.u.uTintAll.value) === 0, 'gli altri stili restano senza tinta');
   for (const cam of ['attuale', 'tre-quarti']) for (const skin of ['t2', 't5']) {

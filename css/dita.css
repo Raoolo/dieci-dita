@@ -1,0 +1,31 @@
+/* Colori delle dita: gettoni unici per tutte le pagine (stessi valori di js/dita.js, controllati da tests/dita.test.mjs).
+ * Stesso colore per lo stesso dito: mignolo viola, anulare blu, medio verde, indice arancio, pollice grigio.
+ * Mano sinistra più scura, mano destra più chiara.
+ *  --f-*  colore pieno (tasti, sagome, punti): inchiostro scuro sopra, contrasto ≥ 4,5:1
+ *  --fi-* lettere sulla carta chiara (contrasto ≥ 4,5:1); un palco scuro le ridefinisce con i colori pieni
+ * Ogni elemento con data-finger riceve --fc (pieno) e --fi (lettera) del suo dito. */
+:root {
+  --f-lp: #aa72e3; --f-lr: #3a91d4; --f-lm: #2f9f53; --f-li: #d77005; --f-lt: #8e8a97;
+  --f-rt: #c7c4cf; --f-ri: #ffb583; --f-rm: #86d798; --f-rr: #90cbfe; --f-rp: #d8b8fe;
+  --f-th: var(--f-rt);
+  --fi-lp: #561585; --fi-lr: #023d63; --fi-lm: #01441b; --fi-li: #5e2d00; --fi-lt: #3c3843;
+  --fi-rt: #615d6a; --fi-ri: #954b02; --fi-rm: #006f30; --fi-rr: #00639e; --fi-rp: #7c43b1;
+  --fi-th: var(--fi-rt);
+  --f-ink: #1d1622;
+}
+/* palco scuro: le lettere prendono i colori pieni (sulla carta scura reggono 4,5:1) */
+.ink-dark, body[data-stage="elettronica"] {
+  --fi-lp: var(--f-lp); --fi-lr: var(--f-lr); --fi-lm: var(--f-lm); --fi-li: var(--f-li); --fi-lt: var(--f-lt);
+  --fi-rt: var(--f-rt); --fi-ri: var(--f-ri); --fi-rm: var(--f-rm); --fi-rr: var(--f-rr); --fi-rp: var(--f-rp);
+  --fi-th: var(--f-rt);
+}
+[data-finger="lp"] { --fc: var(--f-lp); --fi: var(--fi-lp); }
+[data-finger="lr"] { --fc: var(--f-lr); --fi: var(--fi-lr); }
+[data-finger="lm"] { --fc: var(--f-lm); --fi: var(--fi-lm); }
+[data-finger="li"] { --fc: var(--f-li); --fi: var(--fi-li); }
+[data-finger="lt"], [data-finger="th-l"] { --fc: var(--f-lt); --fi: var(--fi-lt); }
+[data-finger="rt"], [data-finger="th"] { --fc: var(--f-rt); --fi: var(--fi-rt); }
+[data-finger="ri"] { --fc: var(--f-ri); --fi: var(--fi-ri); }
+[data-finger="rm"] { --fc: var(--f-rm); --fi: var(--fi-rm); }
+[data-finger="rr"] { --fc: var(--f-rr); --fi: var(--fi-rr); }
+[data-finger="rp"] { --fc: var(--f-rp); --fi: var(--fi-rp); }

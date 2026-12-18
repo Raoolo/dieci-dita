@@ -395,6 +395,14 @@
   }
   /** Percentuale del tempo del brano che corrisponde a un tempo in battiti (una cifra decimale). */
   const pctOf = (song, bpm) => Math.round((bpm / song.bpm) * 1000) / 10;
+  /**
+   * Limiti della percentuale per campo e cursore: dal minimo del brano (minBpm) ai 200 battiti, in interi.
+   * Il massimo arrotondato come la percentuale mostrata; un test controlla su tutto il catalogo che diano minimo e 200 battiti.
+   */
+  const pctRange = (song) => ({
+    lo: Math.max(PCT_MIN, Math.floor(pctOf(song, minBpm(song)))),   // per difetto: arrotondato potrebbe dare un battito in più
+    hi: Math.min(PCT_MAX, Math.round(pctOf(song, BPM_MAX))),
+  });
   const fmtPctTempo = (p) => `${String(Math.round(p)).replace('.', ',')}%`;
 
   // ---------- Linea del tempo e scorrimento ----------
@@ -1005,7 +1013,8 @@
   function advice(s, { bpm, song, layout = null }) {
     const r = s.rhythm;
     const pct = pctOf(song, bpm);
-    const at = (p) => `${fmtPctTempo(p)} del brano (${bpmForPct(song, p)} battiti al minuto)`;
+    const at = (p) => `${fmtPctTempo(p)} del brano`;
+    const played = r ? `${Math.round((r.bpm / song.bpm) * 100)}% del brano` : '';   // ritmo misurato, con le stesse parole della barra
     // note saltate trascinando la striscia: esercizio parziale, niente passo avanti né brano successivo
     if (s.jumps && s.jumps.skipped) return { kind: 'again', text: 'Hai saltato delle note: per un giro che conta suonalo dall\'inizio alla fine senza spostare la striscia.' };
     if (s.accuracy < 95) {
@@ -1036,15 +1045,17 @@
       return { kind: 'again', text: `${ok} ${why}: ${tip}` };
     }
     if (r.steady < 75) return { kind: 'again', text: `Rifallo al ${at(pct)}: le note giuste ci sono, prova a dare a ognuna la sua durata (regolarità ${r.steady}%).` };
-    if (r.bpm < bpm * 0.9) return { kind: 'again', text: `Rifallo al ${at(pct)}: hai suonato a circa ${r.bpm} battiti al minuto. Premi quando il cerchio si chiude.` };
-    if (r.bpm > bpm * 1.15) return { kind: 'again', text: `Hai suonato a circa ${r.bpm} battiti al minuto, più veloce del tempo scelto (${bpm}). Rifallo seguendo lo scorrimento.` };
+    if (r.bpm < bpm * 0.9) return { kind: 'again', text: `Rifallo al ${at(pct)}: hai suonato a circa il ${played}. Premi quando il cerchio si chiude.` };
+    if (r.bpm > bpm * 1.15) return { kind: 'again', text: `Hai suonato a circa il ${played}, più veloce del tempo scelto (${fmtPctTempo(pct)}). Rifallo seguendo lo scorrimento.` };
     if (phrase) return { kind: 'whole', text: `Frase pulita e a tempo. Ora prova il brano intero di «${song.title}».` };
     if (pct < 100 - 0.5) {
       const up = Math.min(100, Math.round(pct) + 10);
       return { kind: 'faster', pct: up, bpm: bpmForPct(song, up), text: `Pulito e a tempo. Prossimo passo: ${at(up)}.` };
     }
-    if (next) return { kind: 'next', song: next.id, text: `Pulito e al tempo del brano. Prova «${next.title}» (livello ${next.level} di ${maxLevel()}).` };
-    return { kind: 'again', text: 'Pulito e al tempo del brano: hai finito il percorso. Rifallo quando vuoi, o prova un brano a scelta.' };
+    // oltre il 100% non è «la velocità dell'originale»: si dice che è più veloce, con la percentuale
+    const speed = pct > 100.5 ? `più veloce del brano originale (${fmtPctTempo(pct)})` : 'alla velocità del brano originale';
+    if (next) return { kind: 'next', song: next.id, text: `Pulito e ${speed}. Prova «${next.title}» (livello ${next.level} di ${maxLevel()}).` };
+    return { kind: 'again', text: `Pulito e ${speed}: hai finito il percorso. Rifallo quando vuoi, o prova un brano a scelta.` };
   }
 
   /**
@@ -1090,8 +1101,9 @@
       const goal = Math.min(100, Math.floor(R / 10) * 10 + 10);
       return { kind: 'goal', goal, text: `${ok} Sei arrivato al ${R}% del brano: prossimo obiettivo il ${goal}%.` };
     }
-    if (next) return { kind: 'next', song: next.id, text: `${ok} Sei arrivato al ${R}% del brano, il suo tempo vero. Prova «${next.title}» (livello ${next.level} di ${maxLevel()}).` };
-    return { kind: 'again', text: `${ok} Sei arrivato al ${R}% del brano: hai finito il percorso. Rifallo quando vuoi, o prova un brano a scelta.` };
+    const speed = R > 100 ? 'più veloce dell\'originale' : 'la velocità dell\'originale';
+    if (next) return { kind: 'next', song: next.id, text: `${ok} Sei arrivato al ${R}% del brano, ${speed}. Prova «${next.title}» (livello ${next.level} di ${maxLevel()}).` };
+    return { kind: 'again', text: `${ok} Sei arrivato al ${R}% del brano, ${speed}: hai finito il percorso. Rifallo quando vuoi, o prova un brano a scelta.` };
   }
 
   /** Arrotondamento dell'intonazione come nel riepilogo (una cifra decimale). */
@@ -1542,7 +1554,7 @@
     cueAfter, scopeKey, previousOfScope, score, catalog, songById, schedulePiece, lettersOf, rhythmStats, advice, ODE_SONG,
     barPos, rhythmMeasurable, reviewLetters, RHYTHM_MAX, STORE_KEY, LEGACY_KEY, ProgressStore, holdCapFor, validDay, buildPiece, schedule, compose, targetedTexts,
     SuonaRun, worstLetter, compareText, fmtPct, fmtTime, noteName,
-    PCT_PRESETS, PCT_MIN, PCT_MAX, clampPct, bpmForPct, pctOf, fmtPctTempo, timeline, STRIP, stripLayout, shortestBeats, followAt, scrollWait, DENSE, densePassages, denseRanges, denseAt,
+    PCT_PRESETS, PCT_MIN, PCT_MAX, pctRange, clampPct, bpmForPct, pctOf, fmtPctTempo, timeline, STRIP, stripLayout, shortestBeats, followAt, scrollWait, DENSE, densePassages, denseRanges, denseAt,
     lyricChunks, lyricsProblem, hasLyrics, lyricTexts, HOLD_BEATS, isLongNote, holdCap, holdKept, recordKey, songProblem,
     LAYOUT_IDS, LAYOUT_NAMES, maxLevel, strokesFor, fingerFor, availability, availabilityText, reviewLetterOf, nextSong,
     MIN_NOTES_PER_SEC, minBpm, minPct, recommendedPct, wpmAt, restOf, soundBeats, scheduleFrom, missingFor95, verdict, jumpText,

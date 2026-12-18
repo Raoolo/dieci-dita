@@ -288,7 +288,8 @@ test('proposta a fine giro: ripasso della lettera, tempo più alto o brano succe
   assert.equal(S.advice({ ...base, accuracy: 88, worst: { ch: 'r', n: 4 } }, { bpm: 80, song: ode }).letter, 'r');
   const up = S.advice(base, { bpm: 80, song: ode });
   assert.deepEqual([up.kind, up.pct, up.bpm], ['faster', 60, 96], 'Inno a 80 = 50% del brano: prossimo passo 60%');
-  assert.match(up.text, /60% del brano \(96 battiti al minuto\)/);
+  assert.match(up.text, /Prossimo passo: 60% del brano\./);
+  assert.ok(!/battiti/.test(up.text), 'nella proposta il tempo si dice in % del brano, senza battiti');
   assert.equal(S.advice({ ...base, rhythm: { bpm: 154, steady: 90, intervals: 30 } }, { bpm: 155, song: ode }).bpm, 160, 'fino al tempo del brano');
   const next = S.advice({ ...base, rhythm: { bpm: 72, steady: 90, intervals: 20 } }, { bpm: 72, song: passi });
   assert.equal(next.kind, 'next');
@@ -348,7 +349,7 @@ test('consiglio: senza ritmo misurabile niente frasi sul tempo; più veloce del 
   }
   const fast = S.advice({ ...clean, rhythm: { bpm: 120, steady: 95, intervals: 30 } }, { bpm: 60, song: ode });
   assert.equal(fast.kind, 'again');
-  assert.match(fast.text, /circa 120.*più veloce/);
+  assert.match(fast.text, /circa il 75% del brano, più veloce del tempo scelto \(38%\)/);
   assert.equal(S.rhythmMeasurable(null), false);
   assert.equal(S.rhythmMeasurable({ bpm: 301, steady: 90 }), false);
   assert.equal(S.rhythmMeasurable({ bpm: 120, steady: 90 }), true);
@@ -1618,4 +1619,41 @@ test('preavviso: i passaggi fitti si calcolano sul brano intero e valgono anche 
   // dentro un passaggio: denseAt dice di quale passaggio fa parte una nota
   assert.deepEqual(S.denseAt(whole, 21), whole[1]);
   assert.equal(S.denseAt(whole, 0), null);
+});
+
+test('limiti della percentuale: campo e cursore coprono dal minimo del brano ai 200 battiti, valori mostrati compresi', () => {
+  for (const g of S.catalog()) {
+    const { lo, hi } = S.pctRange(g);
+    assert.ok(Number.isInteger(lo) && Number.isInteger(hi) && lo < hi, g.id);
+    assert.equal(S.bpmForPct(g, lo), S.minBpm(g), `${g.id}: il minimo del campo dà il minimo del brano`);
+    assert.equal(S.bpmForPct(g, hi), S.BPM_MAX, `${g.id}: il massimo del campo dà 200 battiti`);
+    // la percentuale mostrata a un limite (arrotondata) sta dentro i limiti del campo e del cursore
+    for (const b of [S.minBpm(g), S.BPM_MAX]) {
+      const shown = Math.round(S.pctOf(g, b));
+      assert.ok(shown >= lo && shown <= hi, `${g.id}: ${shown}% fuori da ${lo}..${hi}`);
+    }
+  }
+  // Inno (160 battiti, minimo 50): il 31% si può scrivere e dà 50 battiti
+  assert.deepEqual(S.pctRange(S.songById('ode')), { lo: 31, hi: 125 });
+  // brano a 60 battiti: 250% (150 battiti) è dentro il cursore, non tagliato a 200%
+  const slow = S.catalog().find((g) => g.bpm === 60);
+  assert.ok(S.pctRange(slow).hi >= 250, slow.id);
+});
+
+test('proposta oltre il 100%: si dice più veloce dell\'originale, non «la velocità dell\'originale»', () => {
+  const ode = S.songById('ode');
+  const base = { accuracy: 99, worst: null, errors: 0, rhythm: { bpm: 192, steady: 90, intervals: 30 } };
+  const fast = S.advice(base, { bpm: 192, song: ode });
+  assert.match(fast.text, /più veloce del brano originale \(120%\)/, fast.text);
+  assert.doesNotMatch(fast.text, /alla velocità del brano originale/);
+  const at100 = S.advice({ ...base, rhythm: { bpm: 160, steady: 90, intervals: 30 } }, { bpm: 160, song: ode });
+  assert.match(at100.text, /alla velocità del brano originale/);
+  const next = S.nextSong(ode, null);
+  for (const nx of [next, null]) {
+    const f = S.followAdvice({ errors: 0, follow: { measured: true, reachedPct: 120 } }, { song: ode, phrase: false, next: nx });
+    assert.match(f.text, /Sei arrivato al 120% del brano, più veloce dell'originale[.:]/, f.text);
+    assert.doesNotMatch(f.text, /la velocità dell'originale/);
+  }
+  const f100 = S.followAdvice({ errors: 0, follow: { measured: true, reachedPct: 100 } }, { song: ode, phrase: false, next });
+  assert.match(f100.text, /la velocità dell'originale/);
 });

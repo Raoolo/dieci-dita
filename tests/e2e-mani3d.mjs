@@ -15,6 +15,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium, launchOptions } from './pw.mjs';
+import DITA from '../js/dita.js';   // colori delle dita: unica tabella
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS = process.env.SHOTS || '';
@@ -219,8 +220,7 @@ await shotV2('smalto-un-colore');
 await page.selectOption(sel(0, 'nail'), 'dita');
 await frame();
 nails = await page.evaluate(() => ({ l: mani3d.nails('l'), r: mani3d.nails('r') }));
-const want = { l: { thumb: '#c9bdd2', index: '#e2b45c', middle: '#6fc293', ring: '#6eb2d8', pinky: '#b78ad8' },
-  r: { thumb: '#c9bdd2', index: '#e59a6b', middle: '#6fc293', ring: '#6eb2d8', pinky: '#b78ad8' } };
+const want = { l: DITA.handColors('l'), r: DITA.handColors('r') };
 check(['l', 'r'].every((h) => Object.entries(want[h]).every(([f, c]) => nails[h][f].color === c)), 'smalto «Colori delle dita»: ogni unghia nel colore del suo dito');
 await shotV2('smalto-colori-delle-dita');
 // le unghie stanno sulla punta del dito
@@ -333,8 +333,8 @@ for (const song of ['fra-martino', 'ode-completa']) {
   }
   check(bad.length === 0, `${song}: ogni tasto acceso ha la scritta scura in primo piano, contrasto minimo ${worst.toFixed(1)}:1${bad.length ? ' — ' + bad.join(' | ') : ''}`);
 }
-const allFinger = ['#b78ad8', '#6eb2d8', '#6fc293', '#e2b45c', '#e59a6b', '#c9bdd2'];
-const minC = Math.min(...allFinger.map((c) => contrast('#1d1622', c)));
+const allFinger = Object.values(DITA.FILL);
+const minC = Math.min(...allFinger.map((c) => contrast(DITA.INK, c)));
 check(minC >= 4.5, `inchiostro su ogni colore dito: contrasto minimo ${minC.toFixed(1)}:1`);
 // scritte degli altri tasti: sotto le mani (non sopra) nello stile Sagoma
 await page.evaluate(() => mani3d.selectSong('ode-completa'));

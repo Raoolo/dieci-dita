@@ -265,12 +265,12 @@ async function start() {
       want[f] = tr.at(t).clone();
       if (tr.contactKey) press.set(tr.contactKey, Math.max(press.get(tr.contactKey) || 0, tr.depth));
     }
-    const glow = new Map();
+    const glow = new Map(), glowBy = new Map();     // luce del tasto nel colore del dito che lo preme
     for (const p of plan.presses) {
       const g = glowOf(p, t);
-      if (g > 0) glow.set(p.key, Math.max(glow.get(p.key) || 0, g));
+      if (g > 0 && g >= (glow.get(p.key) || 0)) { glow.set(p.key, g); glowBy.set(p.key, p.finger); }
     }
-    for (const e of kb.all) kb.set(e.key, press.get(e.key) || 0, glow.get(e.key) || 0);
+    for (const e of kb.all) kb.set(e.key, press.get(e.key) || 0, glow.get(e.key) || 0, glowBy.get(e.key) || null);
     // 2) movimento di ogni dito (0 a casa, 1 lontano da casa): alza la sua opacità mentre parte, arriva e torna
     const move = {};
     for (const f of FINGERS) move[f] = smooth01(want[f].distanceTo(homeTips[f]) / MOVE_FULL);
@@ -283,12 +283,12 @@ async function start() {
       if (g <= 0) continue;
       const f = p.finger, mf = modelFinger(f);
       const cur = tints[f[0]][mf];
-      if (!cur || cur[1] < g) tints[f[0]][mf] = [FINGER_COLORS[f[1] === 't' ? 'th' : f], g, 0];
+      if (!cur || cur[1] < g) tints[f[0]][mf] = [FINGER_COLORS[f], g, 0];
     }
     for (const f of FINGERS) {
       const mf = modelFinger(f), cur = tints[f[0]][mf];
       if (cur) cur[2] = move[f];
-      else if (move[f] > 0) tints[f[0]][mf] = [FINGER_COLORS[f[1] === 't' ? 'th' : f], 0, move[f]];
+      else if (move[f] > 0) tints[f[0]][mf] = [FINGER_COLORS[f], 0, move[f]];
     }
     hands.left.setFingers(tints.l); hands.right.setFingers(tints.r);
     kb.update();
@@ -366,7 +366,7 @@ async function start() {
     cue.anchor = new THREE.Vector3(cue.x, CAP_H + 0.003, KB_BACK_Z);
     const keyPt = p.key.k === ' ' ? new THREE.Vector3(tx, CAP_H, keyTop.z) : keyTop;
     cueLine.geometry.setFromPoints([cue.anchor, keyPt]);
-    cueLine.material.color.set(FINGER_COLORS[p.finger[1] === 't' ? 'th' : p.finger]);
+    cueLine.material.color.set(FINGER_COLORS[p.finger]);
     cueLine.material.opacity = 0.55 * cue.alpha;
     cueLine.visible = true;
   }
@@ -379,7 +379,7 @@ async function start() {
     const v = cue.anchor.clone().project(cameras[i]);
     el.hidden = false;
     el.textContent = p.ch === ' ' ? '␣' : p.ch;
-    el.style.setProperty('--c', FINGER_COLORS[p.finger[1] === 't' ? 'th' : p.finger]);
+    el.style.setProperty('--c', FINGER_COLORS[p.finger]);
     el.style.left = `${x0 + (v.x + 1) / 2 * w}px`;
     el.style.top = `${(1 - v.y) / 2 * h}px`;
     el.style.opacity = String(cue.alpha);
@@ -398,7 +398,7 @@ async function start() {
   // ---------- Viste (una sola, oppure A e B affiancate) ----------
   let settings = loadSettings();
   const fingerColors = (side) => Object.fromEntries(['thumb', 'index', 'middle', 'ring', 'pinky'].map((mf) => {
-    const code = mf === 'thumb' ? 'th' : side + { index: 'i', middle: 'm', ring: 'r', pinky: 'p' }[mf];
+    const code = side + { thumb: 't', index: 'i', middle: 'm', ring: 'r', pinky: 'p' }[mf];
     return [mf, FINGER_COLORS[code]];
   }));
   const FC = { l: fingerColors('l'), r: fingerColors('r') };

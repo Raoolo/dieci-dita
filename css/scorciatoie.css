@@ -8,8 +8,7 @@
   --text: #f1e9dc; --muted: #b6a8b9; --accent: #e2b45c; --accent-ink: #2a1b05;
   --ok: #8fd6a4; --err: #ff9aab; --warn-bg: #3a1a20; --warn-line: #a0443f;
   --cap: #2e2635; --cap-top: #3a3141; --cap-text: #e9e0d6;
-  --f-lp: #b78ad8; --f-lr: #6eb2d8; --f-lm: #6fc293; --f-li: #e2b45c;
-  --f-ri: #e59a6b; --f-rm: #6fc293; --f-rr: #6eb2d8; --f-rp: #b78ad8; --f-th: #c9bdd2;
+  /* colori delle dita: css/dita.css (gli stessi di js/dita.js) */
   --display: "Bodoni Moda", "Didot", Georgia, serif;
   --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, sans-serif;
   --u: clamp(26px, min(calc((100vw - 4rem) / 18.6), 4.6vh), 58px);
@@ -153,21 +152,15 @@ body:not([data-hands="3d"]) .stage-why { flex: 1; display: grid; place-items: ce
   display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
 .detect p { margin: 0; flex: 1 1 18rem; }
 .k[data-f] span { color: color-mix(in srgb, var(--fc) 70%, white); }
-.k[data-f="lp"], .k[data-f="rp"] { --fc: var(--f-lp); }
-.k[data-f="lr"], .k[data-f="rr"] { --fc: var(--f-lr); }
-.k[data-f="lm"], .k[data-f="rm"] { --fc: var(--f-lm); }
-.k[data-f="li"] { --fc: var(--f-li); }
-.k[data-f="ri"] { --fc: var(--f-ri); }
+.k[data-f="lp"] { --fc: var(--f-lp); } .k[data-f="lr"] { --fc: var(--f-lr); } .k[data-f="lm"] { --fc: var(--f-lm); } .k[data-f="li"] { --fc: var(--f-li); }
+.k[data-f="ri"] { --fc: var(--f-ri); } .k[data-f="rm"] { --fc: var(--f-rm); } .k[data-f="rr"] { --fc: var(--f-rr); } .k[data-f="rp"] { --fc: var(--f-rp); }
 .k[data-f="th"] { --fc: var(--f-th); }
 /* tasto della presa: colore pieno del dito che lo preme (data-use = dito scelto, anche quando cambia per un accordo) */
 .k.on { background: var(--uc, var(--accent)); color: #1d1622; border-color: #1d1622; box-shadow: 0 0 0 2px #ffffffcc, 0 0 14px var(--uc, var(--accent)); z-index: 1; }
 .k.on span { color: #1d1622; }
-.k[data-use="lp"], .k[data-use="rp"] { --uc: var(--f-lp); }
-.k[data-use="lr"], .k[data-use="rr"] { --uc: var(--f-lr); }
-.k[data-use="lm"], .k[data-use="rm"] { --uc: var(--f-lm); }
-.k[data-use="li"] { --uc: var(--f-li); }
-.k[data-use="ri"] { --uc: var(--f-ri); }
-.k[data-use="lt"], .k[data-use="rt"] { --uc: var(--f-th); }
+.k[data-use="lp"] { --uc: var(--f-lp); } .k[data-use="lr"] { --uc: var(--f-lr); } .k[data-use="lm"] { --uc: var(--f-lm); } .k[data-use="li"] { --uc: var(--f-li); }
+.k[data-use="ri"] { --uc: var(--f-ri); } .k[data-use="rm"] { --uc: var(--f-rm); } .k[data-use="rr"] { --uc: var(--f-rr); } .k[data-use="rp"] { --uc: var(--f-rp); }
+.k[data-use="lt"] { --uc: var(--f-lt); } .k[data-use="rt"] { --uc: var(--f-rt); }
 .k.down { transform: translateY(2px); filter: brightness(1.3); }
 .k.latched { transform: translateY(2px); outline: 3px solid var(--accent); outline-offset: 1px; }
 .fake-kb[data-mode="show"] .k { cursor: default; }

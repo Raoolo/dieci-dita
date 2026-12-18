@@ -136,7 +136,7 @@ export class IntroScene {
   /** Aspetto delle mani del gioco: stile «Sagoma», pelle media, colori delle dita. */
   _applyLook() {
     const fc = (side) => Object.fromEntries(['thumb', 'index', 'middle', 'ring', 'pinky'].map((mf) => [mf,
-      FINGER_COLORS[mf === 'thumb' ? 'th' : side + { index: 'i', middle: 'm', ring: 'r', pinky: 'p' }[mf]]]));
+      FINGER_COLORS[side + { thumb: 't', index: 'i', middle: 'm', ring: 'r', pinky: 'p' }[mf]]]));
     const look = { skin: SKINS.t3, opacity: STYLES.sagoma.opacity, rimBoost: STYLES.sagoma.rimBoost, fingerTint: 0,
       activeOpacity: ACTIVE_OPACITY, nail: { mode: 'nessuno', color: '#b3243b' }, build: 0, hair: null };
     this.hands.left.setLook({ ...look, fingerColors: fc('l') });
@@ -191,13 +191,13 @@ export class IntroScene {
   _animate(t) {
     const peck = this._peck(t);
     const ten = t >= T.home;
-    const want = {}, press = new Map(), aim = new Map(), move = {}, src = {};
+    const want = {}, press = new Map(), aim = new Map(), aimBy = new Map(), move = {}, src = {};
     for (const f of FINGERS) {
       const m = ten ? this.fluent[f] : f === HUNT_FINGER ? this.hunt : null;
       src[f] = m;
       want[f] = m ? m.at(t).clone() : this.homeTips[f].clone();
       if (m && m.contactKey) press.set(m.contactKey, Math.max(press.get(m.contactKey) || 0, m.depth));
-      if (m && m.aimKey) aim.set(m.aimKey, Math.max(aim.get(m.aimKey) || 0, m.aim));
+      if (m && m.aimKey && m.aim >= (aim.get(m.aimKey) || 0)) { aim.set(m.aimKey, m.aim); aimBy.set(m.aimKey, f); }
       move[f] = Math.max(smooth01(want[f].distanceTo(this.homeTips[f]) / MOVE_FULL), m && m.aimKey ? m.aim : 0);
     }
     const delta = {};
@@ -258,7 +258,7 @@ export class IntroScene {
     for (const f of FINGERS) {
       if (move[f] <= 0) continue;
       const m = src[f];
-      tints[f[0]][fingerKey(f)] = [FINGER_COLORS[f[1] === 't' ? 'th' : f], m && m.aimKey ? m.aim : 0, move[f]];
+      tints[f[0]][fingerKey(f)] = [FINGER_COLORS[f], m && m.aimKey ? m.aim : 0, move[f]];
     }
     this.hands.left.setFingers(tints.l); this.hands.right.setFingers(tints.r);
     const err = new Map();
@@ -269,7 +269,7 @@ export class IntroScene {
     }
     for (const e of this.kb.all) {
       const isErr = err.get(e.key) || 0;
-      this.kb.set(e.key, press.get(e.key) || 0, isErr > 0 ? 0 : aim.get(e.key) || 0);
+      this.kb.set(e.key, press.get(e.key) || 0, isErr > 0 ? 0 : aim.get(e.key) || 0, aimBy.get(e.key) || null);
       this.kb.setError(e.key, isErr);
     }
     this.kb.update();

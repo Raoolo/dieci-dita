@@ -1372,10 +1372,32 @@
     if (!D.LISTEN_AT.includes(m)) return;
     S.listenAt = m;
     store.setListenAt(m);
-    document.querySelectorAll('.listen-at [data-listen]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.listen === m)));
+    markRadios('.listen-at', (b) => b.dataset.listen === m);
     if (S.preview) startPreview();
-    else say(m === 'brano' ? 'L\'ascolto suona il brano al suo tempo vero. Il tempo di gioco non cambia.' : 'L\'ascolto suona al tuo tempo di gioco.');
+    else say(m === 'brano' ? 'Ascolti il brano alla sua velocità vera. Il tempo con cui suoni non cambia.' : 'Ascolti il brano alla velocità a cui stai suonando.');
   }   // il tasto morto si vede poco prima della lettera, che cade sulla nota
+  /** Gruppo di scelte (role=radio): segna la scelta attiva, che è anche l'unica fermata Tab del gruppo. */
+  function markRadios(sel, isOn) {
+    document.querySelectorAll(`${sel} [role="radio"]`).forEach((b) => { const on = isOn(b); b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
+  }
+  /**
+   * Scelte da tastiera come i radio veri: frecce per passare alla vicina e sceglierla, Spazio e Invio sul pulsante.
+   * Scelta da tastiera: il fuoco resta sulla scelta (non va al campo di scrittura), così Tab porta avanti nel pannello.
+   */
+  function radioGroup(sel, pick) {
+    const all = () => [...document.querySelectorAll(`${sel} [role="radio"]`)];
+    const choose = (b, kb) => { pick(b); if (kb) b.focus({ preventScroll: true }); };
+    all().forEach((b) => {
+      b.addEventListener('click', (e) => choose(b, e.detail === 0));
+      b.addEventListener('keydown', (e) => {
+        const dir = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+        if (!dir) return;
+        e.preventDefault();
+        const bs = all(), i = bs.indexOf(b);
+        choose(bs[(i + dir + bs.length) % bs.length], true);
+      });
+    });
+  }
   /** Ascolto dal punto da suonare o, con `from` (indice della striscia), dalla nota scelta trascinando. */
   async function startPreview({ from = null } = {}) {
     const r = S.run;
@@ -1412,7 +1434,7 @@
     renderGuide();
     renderSlider();
     const what = from !== null ? `da ${where(from)}` : !p.whole ? `la frase ${r.phraseIndex + 1}` : r.phraseIndex === 0 ? 'il brano intero' : `il brano dalla frase ${r.phraseIndex + 1}`;
-    say(`Ascolta ${what} ${S.listenAt === 'brano' ? `al tempo del brano (${lb} battiti al minuto)` : `al tuo tempo, ${effPct()}% (${lb} battiti al minuto)`}. Guarda i tasti che si accendono; trascina la striscia per ripartire da un altro punto.`);
+    say(`Ascolta ${what} ${S.listenAt === 'brano' ? 'alla velocità del brano' : `alla tua velocità, ${effPct()}% del brano`}. Guarda i tasti che si accendono; trascina la striscia per ripartire da un altro punto.`);
     if (piano && piano.status !== 'ready') say('Pianoforte non disponibile: guarda i tasti, senza suono.');
     denseNotice(base, { keep: true, entry: true });   // ascolto che parte dentro un passaggio fitto
     kick();
@@ -1571,12 +1593,13 @@
       ['Intonazione', D.fmtPct(s.accuracy)],
       ['Stonature', String(s.errors)],
       ['Tempo suonato', D.fmtTime(s.activeMs)],
-      ['Ritmo', (!r ? 'troppe poche note di seguito per misurarlo' : !D.rhythmMeasurable(r) ? 'troppo veloce per misurarlo' : `circa ${r.bpm} al minuto, regolare al ${r.steady}%`)
+      ['Ritmo', (!r ? 'troppe poche note di seguito per misurarlo' : !D.rhythmMeasurable(r) ? 'troppo veloce per misurarlo' : `circa il ${Math.round((r.bpm / S.song.bpm) * 100)}% del brano, regolare al ${r.steady}%`)
         + (s.waits ? ` (${s.waits === 1 ? '1 attesa lunga esclusa' : `${s.waits} attese lunghe escluse`})` : '')],
       ['Lettera più difficile', s.worst ? `«${s.worst.ch}» (${s.worst.n})` : 'nessuna'],
     ];
     const fw = s.follow;
-    if (fw) items.splice(3, 0, ['Tempo (Segue te)', fw.measured ? `dal ${fw.startPct}% al ${fw.reachedPct}% del brano` : `${fw.startPct}% del brano, non misurato`]);
+    if (fw) items.splice(3, 0, ['Tempo (ti segue)', fw.measured ? `dal ${fw.startPct}% al ${fw.reachedPct}% del brano` : `${fw.startPct}% del brano, non misurato`]);
+    else items.splice(3, 0, ['Tempo (fisso)', `${effPct()}% del brano`]);
     const dl = $('res-metrics');
     dl.innerHTML = '';
     for (const [k, v] of items) {
@@ -1596,9 +1619,9 @@
     const limit = limitNote();
     const rec = D.recommendedPct(S.song);
     // due etichette vicine si sovrapporrebbero: oltre il 70% il consigliato resta una tacca, il testo va in fondo
-    const marks = rec >= 100 ? [{ at: 100, label: 'traguardo 100%' }]
-      : rec >= 70 ? [{ at: rec, label: '' }, { at: 100, label: `consigliato ${rec}% · traguardo 100%` }]
-        : [{ at: rec, label: `consigliato ${rec}%` }, { at: 100, label: 'traguardo 100%' }];
+    const marks = rec >= 100 ? [{ at: 100, label: 'brano originale 100%' }]
+      : rec >= 70 ? [{ at: rec, label: '' }, { at: 100, label: `consigliato ${rec}% · brano originale 100%` }]
+        : [{ at: rec, label: `consigliato ${rec}%` }, { at: 100, label: 'brano originale 100%' }];
     const miss = D.missingFor95(s);
     if (partial) {
       // giro parziale: niente invito ad accelerare né barra del tempo, che valgono solo su un giro intero
@@ -1608,10 +1631,10 @@
       bar(`1. Precisione: ${D.fmtPct(s.accuracy)}`, s.accuracy, [{ at: 95, label: '95%' }], 95,
         s.accuracy >= 95 ? 'Ci sei: dal 95% in su si può accelerare.' : `Serve almeno il 95% prima di accelerare${miss ? `: con ${miss === 1 ? '1 stonatura' : `${miss} stonature`} in meno ci saresti` : ''}.`),
       fw ? bar(fMeasured ? `2. Tempo raggiunto: ${reached}% del brano` : `2. Tempo: ${reached}% del brano`, reached, marks, 100,
-        fMeasured ? `Segue te: sei partito dal ${fw.startPct}% e sei arrivato al ${fw.reachedPct}%, ${fmtWpm(D.wpmAt(S.song, fw.reachedBpm, { lyrics: s.mode === 'testo' }))}.${s.accuracy < 95 ? ' Il record del tempo vale dal 95% di precisione.' : ''}`
-          : 'Segue te: troppe poche note di seguito per sapere a che tempo sei arrivato.')
+        fMeasured ? `Il tempo ti ha seguito: sei partito dal ${fw.startPct}% e sei arrivato al ${fw.reachedPct}% del brano (${fmtWpm(D.wpmAt(S.song, fw.reachedBpm, { lyrics: s.mode === 'testo' }))}).${s.accuracy < 95 ? ' Il record del tempo vale dal 95% di precisione.' : ''}`
+          : 'Il tempo ti segue, ma le note di seguito erano troppo poche per sapere a che tempo sei arrivato.')
         : bar(measured ? `2. Tempo raggiunto: ${reached}% del brano` : `2. Tempo scelto: ${reached}% del brano`, reached, marks, 100,
-        (measured ? `Circa ${r.bpm} di ${S.song.bpm} battiti al minuto (tempo scelto ${eff}%).` : `Tempo scelto ${eff}% (${S.bpm} battiti al minuto); il ritmo non si è potuto misurare.`) + (limit ? ` ${limit}` : '')),
+        (measured ? `Tempo fisso al ${eff}%: hai suonato a circa il ${reached}% del brano.` : `Tempo fisso al ${eff}% del brano; il ritmo non si è potuto misurare.`) + (limit ? ` ${limit}` : '')),
     );
     $('res-compare').textContent = prev ? D.compareText(prev, s) : '';
     renderRecord(store.record(s, today(), { pct: following() ? null : S.pct }));
@@ -1805,52 +1828,68 @@
   });
   $('btn-listen').addEventListener('click', () => { if (S.preview) { stopPreview(); say('Ascolto fermato.'); } else startPreview(); });
 
-  // ---------- Tempo: percentuale del brano, dal consigliato al traguardo ----------
+  // ---------- Tempo: percentuale della velocità del brano (100% = brano originale), dal consigliato in su ----------
   const wpmNow = () => Math.round(D.wpmAt(S.song, S.bpm, { lyrics: !!(S.run && S.run.lyrics) }));
   const fmtWpm = (w) => `${Math.round(w)} parole al minuto`;
+  /** Battiti e parole al minuto: dettaglio per chi li conosce, mai nella barra principale. */
+  const detailOf = (bpm) => `${fmtWpm(D.wpmAt(S.song, bpm, { lyrics: !!(S.run && S.run.lyrics) }))} · ${bpm} battiti al minuto`;
+  /** Campo e cursore del tempo fisso hanno gli stessi limiti (minimo del brano, 200 battiti) e passo 1%. */
   function markPresets() {
     const rec = D.recommendedPct(S.song);
     const eff = effPct();
     const pr = $('preset-rec'), pg = $('preset-goal');
-    const lyr = { lyrics: !!(S.run && S.run.lyrics) };        // stesse parole al minuto della lettura accanto
+    const lyr = { lyrics: !!(S.run && S.run.lyrics) };        // stesse parole al minuto del dettaglio
     pr.textContent = `Consigliato ${rec}%`;
-    pr.title = `Tempo consigliato per iniziare: ${rec}% del brano, ${fmtWpm(D.wpmAt(S.song, D.bpmForPct(S.song, rec), lyr))}`;
+    pr.title = `Velocità consigliata per iniziare: ${rec}% del brano (${fmtWpm(D.wpmAt(S.song, D.bpmForPct(S.song, rec), lyr))})`;
     pr.setAttribute('aria-pressed', String(Math.abs(S.pct - rec) < 0.05));
     pr.classList.toggle('hidden', rec >= 100);
-    pg.textContent = rec >= 100 ? 'Tempo del brano 100%' : 'Traguardo 100%';
-    pg.title = `Il tempo del brano: ${S.song.bpm} battiti al minuto, ${fmtWpm(D.wpmAt(S.song, S.song.bpm, lyr))}`;
+    pg.textContent = 'Brano originale 100%';
+    pg.title = `La velocità vera del brano (${fmtWpm(D.wpmAt(S.song, S.song.bpm, lyr))}, ${S.song.bpm} battiti al minuto)`;
     pg.setAttribute('aria-pressed', String(Math.abs(S.pct - 100) < 0.05));
+    // cursore: i due segni stanno sotto il punto del cursore che indicano
+    const rg = $('pct-range'), { lo, hi } = D.pctRange(S.song);
+    rg.min = String(lo); rg.max = String(hi);
+    rg.value = String(Math.min(hi, Math.max(lo, eff)));
+    rg.setAttribute('aria-valuetext', `${eff}% del brano`);
+    const at = (p) => `${(((Math.min(hi, Math.max(lo, p)) - lo) / (hi - lo)) * 100).toFixed(1)}%`;
+    pr.style.setProperty('--at', at(rec));
+    pg.style.setProperty('--at', at(100));
     $('pct').value = String(eff);
-    $('pct').min = String(D.minPct(S.song));
-    $('pct').max = String(Math.round(D.pctOf(S.song, D.BPM_MAX)));   // massimo del brano (200 battiti), arrotondato come il valore mostrato
-    $('tempo-read').textContent = `${wpmNow()} parole/min · ${S.bpm} battiti${limited() ? ` (chiesto ${Math.round(S.pct)}%)` : ''}`;
-    $('tempo-read').setAttribute('aria-label', `${fmtWpm(wpmNow())}, ${S.bpm} battiti al minuto${limited() ? `, chiesto ${Math.round(S.pct)}%` : ''}`);
-    $('tempo-read').title = limitNote();
+    $('pct').min = String(lo);
+    $('pct').max = String(hi);
+    const asked = limited() ? ` (chiesto ${Math.round(S.pct)}%)` : '';
+    // con «Ti segue» il dettaglio lo scrive renderLive, a ogni cambio del tempo seguito
+    if (!following()) $('tempo-read').textContent = asked ? `Chiesto ${Math.round(S.pct)}%, si suona al ${eff}%: ${detailOf(S.bpm)}.` : `${detailOf(S.bpm)}.`;
+    $('tempo-read').title = limitDetail();
+    $('tl-fix-note').textContent = asked;
+    $('tl-fix-note').title = limitNote();
+    $('tempo-label').textContent = following() ? 'Il tempo ti segue:' : 'Tempo fisso:';
     $('pct-down').disabled = S.bpm <= D.minBpm(S.song);
     $('pct-up').disabled = S.bpm >= D.BPM_MAX;
     document.body.dataset.tmode = S.tempoMode;
-    document.querySelectorAll('.tempo-mode [data-tempo]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.tempo === S.tempoMode)));
+    markRadios('.tempo-mode', (b) => b.dataset.tempo === S.tempoMode);
     renderLive();
   }
   /**
-   * Indicatore di «Segue te»: tempo attuale in percentuale del brano e parole al minuto, con una barretta che si muove
-   * (tacca al 100%, il traguardo) e una freccia quando il tempo sale o scende.
+   * Barra principale con il tempo che ti segue: «ora 55% del brano», con «accelera» o «rallenta» quando cambia e
+   * «note fitte» quando lo scorrimento rallenta per un passaggio fitto.
    */
   function renderLive() {
     if (!following()) return;
     // sui passaggi fitti lo scorrimento va più piano del tempo seguito: l'indicatore mostra quello dello scorrimento
     const dense = !!(S.scrollDense && S.scrollBpm);
     const p = Math.round(D.pctOf(S.song, dense ? S.scrollBpm : S.bpm)), mine = Math.round(D.pctOf(S.song, S.bpm));
+    const trend = S.liveTrend > 0 ? 'up' : S.liveTrend < 0 ? 'down' : 'flat';
     $('tl-pct').textContent = `${p}%`;
-    $('tl-wpm').textContent = dense ? 'note fitte' : `${wpmNow()} parole/min`;
-    $('tl-fill').style.width = `${Math.min(100, (p / 150) * 100).toFixed(1)}%`;
+    $('tl-note').textContent = dense ? 'note fitte' : trend === 'up' ? 'accelera' : trend === 'down' ? 'rallenta' : '';
     const live = $('tempo-live');
-    live.dataset.trend = S.liveTrend > 0 ? 'up' : S.liveTrend < 0 ? 'down' : 'flat';
+    live.dataset.trend = trend;
     if (dense) live.dataset.dense = 'on'; else delete live.dataset.dense;
     live.title = dense
-      ? `Segue te: qui le note sono più vicine e lo scorrimento rallenta al ${p}% del brano, per non chiederti più note al secondo di quelle che stai suonando. Il tuo tempo resta il ${mine}%.`
-      : `Segue te: adesso ${p}% del brano, ${fmtWpm(wpmNow())}. Parte dal consigliato (${D.recommendedPct(S.song)}%) e segue la tua velocità; il traguardo è il 100%.`;
-    live.setAttribute('aria-label', dense ? `Note più vicine: scorrimento al ${p}% del brano, il tuo tempo resta il ${mine}%` : `Tempo attuale ${p}% del brano, ${fmtWpm(wpmNow())}`);
+      ? `Qui le note sono più vicine: lo scorrimento rallenta al ${p}% del brano per non chiederti più note di quelle che stai suonando. Il tuo tempo resta il ${mine}%.`
+      : `Il tempo ti segue: adesso sei al ${p}% della velocità del brano. Accelera quando suoni sicuro e preciso; il 100% è il brano originale.`;
+    $('tempo-read').textContent = `Ora: ${detailOf(S.bpm)}.`;   // dettaglio del pannello: il tempo seguito
+    live.setAttribute('aria-label', dense ? `Note più vicine: scorrimento al ${p}% del brano, il tuo tempo resta il ${mine}%` : `Ora ${p}% del brano`);
   }
   /** Modalità del tempo: «Segue te» (predefinita) o «Tempo fisso». Il giro in corso ricomincia con la nuova. */
   function setTempoMode(m) {
@@ -1860,9 +1899,7 @@
     const r = S.run;
     if (r && !r.done) newRun({ texts: r.texts, target: r.target, only: r.only });
     else { S.bpm = m === 'segui' ? D.bpmForPct(S.song, D.recommendedPct(S.song)) : D.bpmForPct(S.song, S.pct); markPresets(); }
-    say(m === 'segui'
-      ? `Segue te: si parte dal ${D.recommendedPct(S.song)}% e il tempo segue la tua velocità. All'inizio conta prendere le lettere giuste.`
-      : `Tempo fisso: ${tempoLine()}`);
+    say(tempoLine());
   }
   /** Percentuale effettiva: quella chiesta, salvo quando il minimo del brano o i 200 battiti la cambiano. */
   // senza limiti è quella scelta (i battiti arrotondati non la spostano: 105% di 72 = 76 battiti resta 105%)
@@ -1870,21 +1907,28 @@
   /** Il limite interviene solo se i battiti chiesti (arrotondati) non sono quelli applicati: niente falsi limiti. */
   const wantBpm = () => Math.round((S.song.bpm * S.pct) / 100);
   const limited = () => !following() && wantBpm() !== S.bpm;
+  /** Limite in parole semplici e in percentuale: stato, barra, riepilogo. */
   function limitNote() {
+    if (!limited()) return '';
+    return wantBpm() < S.bpm
+      ? `Il ${Math.round(S.pct)}% di «${S.song.title}» è sotto il minimo di questo brano: si suona al ${effPct()}%.`
+      : `Il ${Math.round(S.pct)}% di «${S.song.title}» supera il massimo della pagina: si suona al ${effPct()}%.`;
+  }
+  /** Lo stesso limite in battiti: solo nel dettaglio del pannello, l'unico posto dove compaiono i battiti. */
+  function limitDetail() {
     if (!limited()) return '';
     return wantBpm() < S.bpm
       ? `Il ${Math.round(S.pct)}% di «${S.song.title}» sarebbe ${wantBpm()} battiti: si suona a ${S.bpm}, il minimo per questo brano (${String(D.MIN_NOTES_PER_SEC).replace('.', ',')} note al secondo).`
       : `Il ${Math.round(S.pct)}% di «${S.song.title}» sarebbe ${wantBpm()} battiti: si suona a ${S.bpm}, il massimo della pagina.`;
   }
-  /** Frase del tempo per lo stato: dove sei rispetto al consigliato e al traguardo. */
+  /** Frase del tempo per lo stato, con le stesse parole della barra e del pannello. */
   function tempoLine() {
     const rec = D.recommendedPct(S.song), eff = effPct();
-    const goal = fmtWpm(D.wpmAt(S.song, S.song.bpm, { lyrics: !!(S.run && S.run.lyrics) }));
-    if (following()) return `Segue te: si parte dal ${rec}% (${fmtWpm(D.wpmAt(S.song, D.bpmForPct(S.song, rec), { lyrics: !!(S.run && S.run.lyrics) }))}) e il tempo segue la tua velocità. Il traguardo è il 100% (${goal}).`;
-    if (eff === rec && rec < 100) return `Tempo consigliato per iniziare: ${rec}% · ${fmtWpm(wpmNow())}. Il traguardo è il 100% (${goal}).`;
-    if (eff === 100) return `Tempo del brano: 100% · ${goal}.`;
-    if (eff > 100) return `Tempo: ${eff}% del brano · ${fmtWpm(wpmNow())}, oltre il traguardo del 100% (${goal}).`;
-    return `Tempo: ${eff}% del brano · ${fmtWpm(wpmNow())}. Traguardo 100% (${goal}).`;
+    if (following()) return `Il tempo ti segue: parte dal ${rec}% del brano e accelera quando sei sicuro. All'inizio conta prendere le lettere giuste.`;
+    if (eff === rec && rec < 100) return `Tempo fisso: ${rec}% del brano, la velocità consigliata per iniziare. Il brano originale è il 100%.`;
+    if (eff === 100) return 'Tempo fisso: 100%, la velocità del brano originale.';
+    if (eff > 100) return `Tempo fisso: ${eff}% del brano, più veloce dell'originale.`;
+    return `Tempo fisso: ${eff}% del brano. Il brano originale è il 100%.`;
   }
   /** Cambio di tempo: vale per ascolto, scorrimento e durata delle note suonate. Si ricorda per questo brano. */
   function applyTempo({ bpm = null, pct = null }, { focus = true } = {}) {
@@ -1908,7 +1952,7 @@
   const stepPct = (dir) => { const e = effPct(); return dir > 0 ? Math.floor(e / 5) * 5 + 5 : Math.ceil(e / 5) * 5 - 5; };
   $('preset-rec').addEventListener('click', () => applyTempo({ pct: D.recommendedPct(S.song) }, { focus: false }));
   $('preset-goal').addEventListener('click', () => applyTempo({ pct: 100 }, { focus: false }));
-  $('pct-down').addEventListener('click', () => applyTempo({ pct: Math.max(D.minPct(S.song), stepPct(-1)) }, { focus: false }));
+  $('pct-down').addEventListener('click', () => applyTempo({ pct: Math.max(D.pctRange(S.song).lo, stepPct(-1)) }, { focus: false }));
   $('pct-up').addEventListener('click', () => applyTempo({ pct: stepPct(1) }, { focus: false }));
   /** Valore del campo: si applica solo se diverso da quello mostrato (il campo mostra la percentuale arrotondata). */
   function pctFromField(opts) {
@@ -1917,11 +1961,22 @@
     applyTempo({ pct: v }, opts);
   }
   $('pct').addEventListener('change', () => pctFromField({ focus: false }));
+  // cursore del pannello: mentre si trascina cambia solo la scritta, al rilascio (o a ogni freccia) il tempo
+  $('pct-range').addEventListener('input', () => { $('pct-range').setAttribute('aria-valuetext', `${$('pct-range').value}% del brano`); });
+  $('pct-range').addEventListener('change', () => applyTempo({ pct: Number($('pct-range').value) }, { focus: false }));
+  // frecce sul cursore: passi del 5% dalla percentuale effettiva, come − e + (il trascinamento resta all'1%)
+  $('pct-range').addEventListener('keydown', (e) => {
+    const dir = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    const { lo, hi } = D.pctRange(S.song);
+    applyTempo({ pct: Math.min(hi, Math.max(lo, stepPct(dir))) }, { focus: false });
+  });
   $('pct').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pctFromField({ focus: true }); } });
   $('btn-scroll').addEventListener('click', () => setScroll(!F.on));
-  document.querySelectorAll('.tempo-mode [data-tempo]').forEach((b) => b.addEventListener('click', () => setTempoMode(b.dataset.tempo)));
+  radioGroup('.tempo-mode', (b) => setTempoMode(b.dataset.tempo));
   $('btn-maestro').addEventListener('click', () => setMaestro(!S.maestro));
-  document.querySelectorAll('.listen-at [data-listen]').forEach((b) => b.addEventListener('click', () => setListenAt(b.dataset.listen)));
+  radioGroup('.listen-at', (b) => setListenAt(b.dataset.listen));
   $('maestro-close').addEventListener('click', () => { hideTip(); focusCatcher(); });
   $('btn-pianist').addEventListener('click', () => setPianist(!S.pianist));
   $('btn-hands').addEventListener('click', () => openHandsPanel());
@@ -2389,7 +2444,7 @@
     {
       title: 'Dieci dita, ognuna al suo posto',
       body: () => [
-        'Come al pianoforte, ogni dito ha la sua zona della tastiera. Il colore unisce il dito ai suoi tasti: viola i mignoli, azzurro gli anulari, verde i medi, oro e arancio gli indici, grigio i pollici.',
+        'Come al pianoforte, ogni dito ha la sua zona della tastiera. Il colore unisce il dito ai suoi tasti: viola i mignoli, blu gli anulari, verde i medi, arancio gli indici, grigio i pollici. La mano sinistra ha i colori scuri, la destra quelli chiari.',
       ],
       kb: 'colors',
     },
@@ -2405,7 +2460,7 @@
       title: 'Guarda lo schermo, non le mani',
       body: () => [
         'Ogni lettera ha il colore del dito che la suona, e il tasto da premere si accende dello stesso colore. Le note scorrono verso la linea: premi quando il cerchio si chiude. Se sei in ritardo, la musica ti aspetta.',
-        'All\'inizio vai piano e preciso: sembrerà lento e vorrai correre. La velocità arriva da sola quando le dita sanno dove andare. Per questo ogni brano parte dal tempo consigliato, e il 100% è il traguardo.',
+        'All\'inizio vai piano e preciso: sembrerà lento e vorrai correre. La velocità arriva da sola quando le dita sanno dove andare. Per questo il tempo parte piano e ti segue: accelera quando sei sicuro. Il 100% è la velocità del brano originale.',
       ],
       sample: 'Ciao, sole!',
       kb: 'look',
@@ -2485,18 +2540,16 @@
   // ---------- Spiegazioni al passaggio e al fuoco (una frase per comando) ----------
   // Il testo sta anche in un elemento nascosto collegato con aria-describedby: lo legge anche chi usa un lettore.
   const TIP_TEXT = {
-    'btn-listen': 'Senti il brano e guarda quali tasti si accendono. Il tempo di gioco non cambia.',
-    'listen-brano': 'L\'ascolto suona il brano al suo tempo vero, così lo riconosci com\'è.',
-    'listen-mio': 'L\'ascolto suona al tempo a cui stai giocando adesso.',
+    'btn-listen': 'Senti il brano e guarda quali tasti si accendono. Il tempo con cui suoni non cambia.',
+    'listen-brano': 'Senti il brano alla sua velocità vera, così lo riconosci.',
+    'listen-mio': 'Senti il brano alla velocità a cui stai suonando adesso.',
     'btn-scroll': 'Le note corrono verso la linea al tuo tempo; se sei in ritardo, ti aspettano.',
     'btn-pianist': 'Più difficile e fedele allo spartito: le lettere stanno distanti quanto durano e le note lunghe si tengono premute.',
     'btn-lyrics': 'Scrivi le parole vere della canzone: la prima lettera di ogni sillaba suona la nota.',
     'btn-maestro': 'Ogni tanto una nota a margine del leggio con un consiglio su mani, dita e tempo.',
     'btn-hands': 'Scegli come vedere le mani: in 3D o sulla tastiera piatta, e il loro aspetto.',
-    'btn-settings': 'Ascolto, modo del tempo e modi di gioco. Il pannello resta aperto o chiuso come lo lasci.',
+    'btn-settings': 'Come va il tempo, come ascoltare il brano e i modi di gioco. Il pannello resta aperto o chiuso come lo lasci.',
     'btn-full': 'Solo spartito e tastiera, a tutto schermo. Esc per uscire.',
-    'tempo-segui': 'Il tempo parte dal consigliato e si adatta alla tua velocità: all\'inizio conta prendere le lettere giuste.',
-    'tempo-fisso': 'Scegli tu la percentuale del brano: il tempo resta quello per tutto il giro.',
     'btn-pause': 'Ferma il giro; riprendi da dove eri con lo stesso pulsante o con Esc.',
     'btn-restart': 'Ricomincia il giro dalla prima nota.',
   };
@@ -2541,7 +2594,6 @@
       'btn-maestro': $('btn-maestro'), 'btn-hands': $('btn-hands'), 'btn-pause': $('btn-pause'), 'btn-restart': $('btn-restart'),
       'btn-settings': $('btn-settings'), 'btn-full': $('btn-full'),
       'listen-brano': document.querySelector('[data-listen="brano"]'), 'listen-mio': document.querySelector('[data-listen="mio"]'),
-      'tempo-segui': document.querySelector('[data-tempo="segui"]'), 'tempo-fisso': document.querySelector('[data-tempo="fisso"]'),
     };
     const hiddenBox = document.createElement('div');
     hiddenBox.hidden = true;
@@ -2702,7 +2754,7 @@
   }
   setupTips();
   setSettings(window.DD_SETTINGS_FORCE === 'open' ? true : window.DD_SETTINGS_FORCE === 'closed' ? false : store.settingsOpen, { save: false });
-  document.querySelectorAll('.listen-at [data-listen]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.listen === S.listenAt)));
+  markRadios('.listen-at', (b) => b.dataset.listen === S.listenAt);
   $('btn-maestro').setAttribute('aria-pressed', String(S.maestro));
   renderSongHead();
   newRun();

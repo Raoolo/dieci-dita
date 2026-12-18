@@ -7,20 +7,20 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import '../formati.js';            // window.DD.Formati (anche nelle pagine che non lo caricano)
+import '../dita.js';               // window.DD.Dita: colori delle dita, unica tabella
 
 export const U = 0.019;            // passo tra i tasti (19 mm)
 export const CAP_H = 0.0075;       // altezza del cappuccio sopra la piastra
 export const TRAVEL = 0.0032;      // corsa del tasto premuto
 const GAP = 0.0019;
 
-export const FINGER_COLORS = {
-  lp: '#b78ad8', lr: '#6eb2d8', lm: '#6fc293', li: '#e2b45c',
-  ri: '#e59a6b', rm: '#6fc293', rr: '#6eb2d8', rp: '#b78ad8', th: '#c9bdd2',
-};
+const DITA = globalThis.DD.Dita;
+/** Colori pieni delle dita (js/dita.js): sinistra più scura, destra più chiara; 'th' = pollice destro, 'th-l' = sinistro. */
+export const FINGER_COLORS = Object.freeze({ ...DITA.FILL, th: DITA.fill('th'), 'th-l': DITA.fill('th-l') });
 
 const CAP = new THREE.Color('#3a3141');
 /** Inchiostro delle scritte sul tasto acceso (colore pieno del dito): contrasto ≥ 4,5:1 con tutti i colori dito. */
-export const INK = '#1d1622';
+export const INK = DITA.INK;
 const ERR = new THREE.Color('#c4364f');
 const CAP_TOP = new THREE.Color('#463c4e');
 
@@ -144,7 +144,7 @@ export class Keyboard {
         low.receiveShadow = true;
         mesh.add(low);
       }
-      const entry = { key, code: it.code, mesh, mat, label: lab, color: new THREE.Color(color), x: cx, z: cz, row: it.y - geo.yMain, w: it.w, press: 0, glow: 0, err: 0 };
+      const entry = { key, code: it.code, mesh, mat, label: lab, color: new THREE.Color(color), use: new THREE.Color(color), x: cx, z: cz, row: it.y - geo.yMain, w: it.w, press: 0, glow: 0, err: 0 };
       this.all.push(entry);
       this.keys.set(key, entry);
       this.byCode.set(it.code, key);
@@ -235,11 +235,17 @@ export class Keyboard {
 
   spaceKey() { return this.layout.rows[4].find((k) => k.k === ' '); }
 
-  /** press: 0..1 (corsa del tasto); glow: 0..1 (luce del colore del dito). */
-  set(key, press, glow) {
+  /**
+   * press: 0..1 (corsa del tasto); glow: 0..1 (luce del colore del dito). finger (lp…rp, lt, rt): il dito che preme
+   * davvero, quando non è quello della geometria (Cmd o Alt col pollice sinistro, dito spostato perché occupato);
+   * la luce prende il suo colore e lo tiene mentre sfuma.
+   */
+  set(key, press, glow, finger = null) {
     const e = this.keys.get(key);
     if (!e) return;
     e.press = press; e.glow = glow;
+    if (finger && FINGER_COLORS[finger]) e.use.set(FINGER_COLORS[finger]);
+    else if (!glow) e.use.copy(e.color);
   }
 
   /** Tasto sbagliato: 0..1 di rosso (come il tasto rosso della tastiera piatta). */
@@ -252,7 +258,7 @@ export class Keyboard {
     for (const e of this.all) {
       e.mesh.position.y = CAP_H / 2 - e.press * TRAVEL;
       // acceso = colore pieno del dito; la scritta passa a inchiostro scuro appena il colore prevale
-      e.mat.color.copy(this.capColor).lerp(this.capTop, 0.3).lerp(e.color, e.glow);
+      e.mat.color.copy(this.capColor).lerp(this.capTop, 0.3).lerp(e.use, e.glow);
       if (e.err > 0) e.mat.color.lerp(ERR, e.err);
       e.mat.emissiveIntensity = e.glow * 0.12;
       const lit = e.glow >= 0.45 || e.err >= 0.45;

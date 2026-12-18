@@ -23,16 +23,11 @@
   box-shadow: 0 10px 30px -14px #000c; pointer-events: none; }
 .iv-line:empty { display: none; }
 .iv-line span { min-width: .45em; text-align: center; }
-.iv-line .todo { opacity: .32; }
+.iv-line .todo { opacity: .65; }   /* ancora da suonare: più chiare ma leggibili (≥ 4,5:1, tests/dita.test.mjs) */
 .iv-line .sp { font-size: .7em; align-self: center; }
 .iv-line .now { text-decoration: underline 3px; text-underline-offset: .14em; }
 .iv-line .wrong { color: var(--err, #c4364f); }
-.iv-line .done[data-finger="lp"], .iv-line .done[data-finger="rp"] { color: var(--fi-p, #6b3d8f); }
-.iv-line .done[data-finger="lr"], .iv-line .done[data-finger="rr"] { color: var(--fi-r, #1d5c82); }
-.iv-line .done[data-finger="lm"], .iv-line .done[data-finger="rm"] { color: var(--fi-m, #22693f); }
-.iv-line .done[data-finger="li"] { color: var(--fi-li, #7a5200); }
-.iv-line .done[data-finger="ri"] { color: var(--fi-ri, #983f12); }
-.iv-line .done[data-finger="th"] { color: var(--fi-th, #4a3a55); }
+.iv-line .done[data-finger] { color: var(--fi); }   /* colori delle dita: css/dita.css */
 .iv[data-mode="cards"] .iv-stage { display: none; }
 .iv-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .iv-sub { position: absolute; left: 50%; bottom: 6%; z-index: 2; transform: translateX(-50%); margin: 0; max-width: 90%;
@@ -63,14 +58,11 @@
 .iv-pic { width: min(100%, 26rem); height: auto; display: block; }
 .iv-k rect { fill: #3a3141; }
 .iv-k text { fill: #f1e9dc; font: 600 19px var(--body, sans-serif); }
-.iv-k[data-f="p"] { --fc: var(--f-lp, #b48fe0); } .iv-k[data-f="r"] { --fc: var(--f-lr, #6fb3e0); }
-.iv-k[data-f="m"] { --fc: var(--f-lm, #6cc69a); } .iv-k[data-f="li"] { --fc: var(--f-li, #e8b65a); } .iv-k[data-f="ri"] { --fc: var(--f-ri, #ec9a6e); }
 .iv-k.lit rect { fill: var(--fc); } .iv-k.lit text { fill: #1b141f; }
 .iv-k.wrong rect { fill: #c4364f; } .iv-k.wrong text { fill: #fff; }
 .iv-k-space { fill: #3a3141; }
 .iv-dot { fill: #fff8ec; stroke: #1b141f; stroke-width: 2.5; }
-.iv-dot[data-f="p"] { fill: var(--f-lp, #b48fe0); } .iv-dot[data-f="r"] { fill: var(--f-lr, #6fb3e0); } .iv-dot[data-f="m"] { fill: var(--f-lm, #6cc69a); }
-.iv-dot[data-f="li"] { fill: var(--f-li, #e8b65a); } .iv-dot[data-f="ri"] { fill: var(--f-ri, #ec9a6e); } .iv-dot[data-f="th"] { fill: var(--f-th, #d9cde6); }
+.iv-dot[data-finger] { fill: var(--fc); }
 .iv-path { fill: none; stroke: var(--brass-deep, #b98a32); stroke-width: 3; stroke-dasharray: 3 7; stroke-linecap: round; }
 .iv-arrow { fill: none; stroke: var(--brass-deep, #b98a32); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 

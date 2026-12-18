@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Suona · Dieci dita</title>
   <link rel="stylesheet" href="css/nav.css">
+  <link rel="stylesheet" href="css/dita.css">
   <link rel="stylesheet" href="css/suona.css">
   <link rel="stylesheet" href="css/intro.css">
   <!-- mani 3D: three.js locale (vendor/three), caricato solo se la grafica 3D si può usare -->
@@ -107,24 +108,24 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/></svg><span>Ricomincia</span>
           </button>
         </span>
+        <!-- tempo in una frase: «Il tempo ti segue: ora 55% del brano» oppure «Tempo fisso: − 60% + del brano» -->
         <span class="tempo tempo-now" role="group" aria-labelledby="tempo-label">
-          <span id="tempo-label" class="tempo-label">Tempo</span>
+          <span id="tempo-label" class="tempo-label">Il tempo ti segue:</span>
           <span id="tempo-live" class="tempo-live" role="status" aria-live="off">
-            <b id="tl-pct" class="tl-pct">55%</b>
-            <span class="tl-bar" aria-hidden="true"><i id="tl-fill" class="tl-fill"></i><em class="tl-goal"></em></span>
-            <span id="tl-wpm" class="tl-wpm"></span>
+            <span class="tl-now">ora</span> <b id="tl-pct" class="tl-pct">55%</b> <span class="tl-of">del brano</span>
+            <span id="tl-note" class="tl-note"></span>
           </span>
           <span class="stepper">
             <button id="pct-down" class="step" aria-label="Più lento del 5%">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>
             </button>
             <span class="pct-box"><input id="pct" type="number" min="25" max="200" step="1" value="100" inputmode="numeric"
-                   aria-label="Tempo in percentuale del brano" aria-describedby="tempo-read"><span aria-hidden="true">%</span></span>
+                   aria-label="Tempo fisso, in percentuale della velocità del brano"><span aria-hidden="true">%</span></span>
             <button id="pct-up" class="step" aria-label="Più veloce del 5%">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg>
             </button>
           </span>
-          <span id="tempo-read" class="tempo-read"></span>
+          <span class="tl-of tl-of-fix">del brano<span id="tl-fix-note" class="tl-fix-note"></span></span>
         </span>
         <span class="spacer"></span>
         <button id="btn-settings" class="ghost toggle" aria-expanded="false" aria-controls="settings">
@@ -144,24 +145,37 @@
 
       <!-- pannello Impostazioni: ascolto, modo del tempo, modi di gioco; aperto o chiuso si ricorda -->
       <div id="settings" class="settings hidden" role="group" aria-label="Impostazioni del brano">
-        <span class="set-group">
-          <span class="set-label" id="listen-at-l">Ascolto</span>
-          <span class="listen-at" role="radiogroup" aria-labelledby="listen-at-l">
-            <button type="button" role="radio" data-listen="brano" aria-checked="true" aria-label="Ascolta al tempo del brano">100%</button>
-            <button type="button" role="radio" data-listen="mio" aria-checked="false">Al mio tempo</button>
-          </span>
-        </span>
-        <span class="set-group">
-          <span class="set-label" id="tempo-mode-l">Tempo</span>
+        <!-- una domanda sola sul tempo, due risposte spiegate; i numeri tecnici in piccolo sotto -->
+        <div class="set-tempo">
+          <p class="set-q" id="tempo-mode-l">Come va il tempo?</p>
           <span class="tempo-mode" role="radiogroup" aria-labelledby="tempo-mode-l">
-            <button type="button" role="radio" data-tempo="segui" aria-checked="true">Segue te</button>
-            <button type="button" role="radio" data-tempo="fisso" aria-checked="false">Tempo fisso</button>
+            <button type="button" role="radio" data-tempo="segui" aria-checked="true" aria-labelledby="tm-segui-n" aria-describedby="tm-segui-d">
+              <b id="tm-segui-n">Ti segue</b><span id="tm-segui-d">Consigliato per imparare: accelera quando sei sicuro.</span>
+            </button>
+            <button type="button" role="radio" data-tempo="fisso" aria-checked="false" tabindex="-1" aria-labelledby="tm-fisso-n" aria-describedby="tm-fisso-d">
+              <b id="tm-fisso-n">Fisso</b><span id="tm-fisso-d">Scegli tu la velocità con il cursore.</span>
+            </button>
           </span>
-          <span class="presets">
-            <button id="preset-rec" type="button" class="preset" aria-pressed="false"></button>
-            <button id="preset-goal" type="button" class="preset" aria-pressed="false"></button>
-          </span>
-        </span>
+          <div class="tempo-side">
+            <div class="tempo-fix">
+              <label class="sr-only" for="pct-range">Velocità del tempo fisso</label>
+              <span class="range-box">
+                <input id="pct-range" type="range" min="25" max="200" step="1" value="100" aria-describedby="tempo-read">
+                <span class="presets">
+                  <button id="preset-rec" type="button" class="preset" aria-pressed="false"></button>
+                  <button id="preset-goal" type="button" class="preset" aria-pressed="false"></button>
+                </span>
+              </span>
+            </div>
+          </div>
+          <div class="set-listen">
+            <p class="set-q" id="listen-at-l">Ascolta:</p>
+            <span class="listen-at" role="radiogroup" aria-labelledby="listen-at-l">
+              <button type="button" role="radio" data-listen="brano" aria-checked="true">alla velocità del brano</button>
+              <button type="button" role="radio" data-listen="mio" aria-checked="false" tabindex="-1">alla mia velocità</button>
+            </span>
+          </div>
+        </div>
         <span class="set-group kb-format">
           <label class="set-label" for="kb-size">Forma</label>
           <select id="kb-size"></select>
@@ -185,6 +199,7 @@
             <span>Consigli del maestro</span>
           </button>
         </span>
+        <p id="tempo-read" class="tempo-read"></p>
         <p id="mode-note" class="mode-note"></p>
       </div>
 
@@ -258,7 +273,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg><span>Torna al brano</span>
         </button>
       </div>
-      <p class="cat-intro">Tutti i brani sono aperti. Ogni brano parte da un tempo comodo; il 100% è il traguardo.
+      <p class="cat-intro">Tutti i brani sono aperti. Ogni brano parte da un tempo comodo; il 100% è la velocità del brano originale.
         <b>Tasti</b> dice quali tasti servono (da 1 a 7), <b>velocità</b> quante parole al minuto chiede il brano al suo tempo.</p>
       <div id="cat-groups" class="cat-groups"></div>
       <p class="store"><span id="store-note"></span>
@@ -328,6 +343,7 @@
          spellcheck="false" aria-label="Scrivi qui il testo del brano">
 
   <script src="js/music.js"></script>
+  <script src="js/dita.js"></script>
   <script src="js/layouts.js"></script>
   <script src="js/formati.js"></script>
   <script src="js/suona/percorso.js"></script>

@@ -923,6 +923,19 @@ for (const viewport of [{ width: 1366, height: 768 }, { width: 1920, height: 108
   check((await step(page)).id === 'cmd-tab', 'Mac: primo passo del sistema è cmd + Tab');
   await page.waitForTimeout(900);
   await shot(page, '04-mac-sistema-1366');
+  // cmd col pollice sinistro: il tasto 3D si accende nel colore del dito che preme (lt, scuro), non in quello del tasto (rt)
+  await H(page, () => { DDScApp.hands.chord([{ id: 'MetaLeft', f3: 'lt', finger: 'th', role: 'mod' }, { id: 'Tab', f3: 'lp', finger: 'lp', role: 'key' }]); });
+  await page.waitForFunction(() => { const h = DDScApp.hands; h.renderAt(performance.now() / 1000); return h.kb.entry(h.kb.byId('MetaLeft')).glow > 0.9; }, null, { timeout: 5000 });
+  const cmd = await H(page, () => {
+    const h = DDScApp.hands;
+    const e = h.kb.entry(h.kb.byId('MetaLeft'));
+    const hex = (c) => c.getHexString ? c.getHexString() : c;
+    const dist = (a, b) => { const x = parseInt(a, 16), y = parseInt(b, 16); return Math.hypot((x >> 16) - (y >> 16), ((x >> 8) & 255) - ((y >> 8) & 255), (x & 255) - (y & 255)); };
+    const c = hex(e.mat.color);
+    return { glow: e.glow, lt: dist(c, DD.Dita.fill('lt').slice(1)), rt: dist(c, DD.Dita.fill('rt').slice(1)) };
+  });
+  check(cmd.glow > 0.3 && cmd.lt < cmd.rt, 'Mac: cmd acceso nel colore del pollice sinistro ' + JSON.stringify(cmd));
+  await H(page, () => DDScApp.hands.release());
   check(errors.length === 0, 'nessun errore: ' + errors.join(' | '));
   await ctx.close();
 }

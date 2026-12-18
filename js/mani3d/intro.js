@@ -36,7 +36,7 @@ const ROWS = [
   ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'ò'],
   ['z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '-'],
 ];
-const COL_FINGER = ['p', 'r', 'm', 'li', 'li', 'ri', 'ri', 'm', 'r', 'p'];
+const COL_FINGER = ['lp', 'lr', 'lm', 'li', 'li', 'ri', 'ri', 'rm', 'rr', 'rp'];   // colori: css/dita.css
 function cardPicture(kind) {
   const keys = [];
   ROWS.forEach((row, r) => row.forEach((ch, c) => {
@@ -44,14 +44,14 @@ function cardPicture(kind) {
     const f = COL_FINGER[c];
     const wrong = kind === 'one' && ch === 'k';
     const lit = (kind === 'ten' && r === 1 && ch !== 'g' && ch !== 'h') || (kind === 'next' && ch === 'j') || (kind === 'one' && ch === 'l');
-    keys.push(`<g class="iv-k${wrong ? ' wrong' : lit ? ' lit' : ''}" data-f="${f}"><rect x="${x}" y="${y}" width="46" height="46" rx="8"/><text x="${x + 23}" y="${y + 30}" text-anchor="middle">${ch.toUpperCase()}</text></g>`);
+    keys.push(`<g class="iv-k${wrong ? ' wrong' : lit ? ' lit' : ''}" data-finger="${f}"><rect x="${x}" y="${y}" width="46" height="46" rx="8"/><text x="${x + 23}" y="${y + 30}" text-anchor="middle">${ch.toUpperCase()}</text></g>`);
   }));
   keys.push('<rect class="iv-k-space" x="160" y="178" width="280" height="30" rx="8"/>');
   let dots = '';
   if (kind === 'one') dots = '<circle class="iv-dot" cx="472" cy="98" r="9"/><path class="iv-path" d="M402 112 C430 140 452 128 466 106"/>';
   if (kind === 'ten' || kind === 'next') {
-    for (const c of [0, 1, 2, 3, 6, 7, 8, 9]) dots += `<circle class="iv-dot" data-f="${COL_FINGER[c]}" cx="${20 + 14 + c * 52 + 23}" cy="98" r="7"/>`;
-    dots += '<circle class="iv-dot" data-f="th" cx="270" cy="193" r="7"/><circle class="iv-dot" data-f="th" cx="330" cy="193" r="7"/>';
+    for (const c of [0, 1, 2, 3, 6, 7, 8, 9]) dots += `<circle class="iv-dot" data-finger="${COL_FINGER[c]}" cx="${20 + 14 + c * 52 + 23}" cy="98" r="7"/>`;
+    dots += '<circle class="iv-dot" data-finger="lt" cx="270" cy="193" r="7"/><circle class="iv-dot" data-finger="rt" cx="330" cy="193" r="7"/>';
   }
   if (kind === 'next') dots += '<path class="iv-path" d="M369 30 C372 50 372 70 369 84"/><path class="iv-arrow" d="M362 76l7 10 7-10"/>';
   return `<svg viewBox="0 0 600 220" aria-hidden="true" class="iv-pic iv-pic-${kind}">${keys.join('')}${dots}</svg>`;

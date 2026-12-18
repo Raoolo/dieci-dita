@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import http from 'node:http';
 import fs from 'node:fs';
+import DITA from '../js/dita.js';   // colori delle dita: unica tabella
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const shots = process.env.SHOTS || '';
@@ -186,12 +187,16 @@ desktop: {
   assert.equal(await page.textContent('#piece-title'), 'Passi di casa');
   assert.deepEqual(await page.evaluate(() => [DDSuonaApp.state.pct, DDSuonaApp.state.bpm, document.body.dataset.stage]), [rec, D.bpmForPct(passi, rec), 'classica']);
   assert.equal(await page.inputValue('#pct'), String(rec));
-  // Passi di casa (solo semiminime) si parte dal tempo del brano: niente «Consigliato», un solo pulsante del 100%
+  // Passi di casa (solo semiminime) si parte dal tempo del brano: niente «Consigliato», un solo segno del 100%
   assert.equal(rec, 100);
   assert.equal(await page.$eval('#preset-rec', (e) => e.classList.contains('hidden')), true);
-  assert.equal(await page.textContent('#preset-goal'), 'Tempo del brano 100%');
+  assert.equal(await page.textContent('#preset-goal'), 'Brano originale 100%');
   assert.equal(await page.getAttribute('#preset-goal', 'aria-pressed'), 'true');
-  assert.match(await page.textContent('#tempo-read'), new RegExp(`^${Math.round(D.wpmAt(passi, D.bpmForPct(passi, rec)))} parole/min · ${D.bpmForPct(passi, rec)} battiti$`));
+  // barra: una frase sola; battiti e parole al minuto solo nel dettaglio del pannello
+  assert.equal(await page.textContent('#tempo-label'), 'Tempo fisso:');
+  assert.equal((await page.innerText('.tempo-now')).replace(/\s+/g, ' ').trim(), 'Tempo fisso: % del brano', 'barra: una frase sola, niente battiti');
+  assert.equal(await page.inputValue('#pct-range'), '100');
+  assert.equal(await page.textContent('#tempo-read'), `${Math.round(D.wpmAt(passi, D.bpmForPct(passi, rec)))} parole al minuto · ${D.bpmForPct(passi, rec)} battiti al minuto.`);
   // due misure accanto al titolo: tasti (livello) e velocità (parole al minuto al tempo del brano)
   assert.match(await page.textContent('#piece-meta'), /Classica.*Tasti\s+1 di 7.*Velocità\s+10 parole\/min/);
   // il sito pubblico è solo Suona: intestazione «Dieci dita · Suona», nessun link alle pagine vecchie (crediti compresi)
@@ -211,8 +216,11 @@ desktop: {
   // ogni lettera ha il colore (scuro, leggibile) del dito che la suona, anche quelle che devono ancora venire
   const inks = await page.evaluate(() => [...document.querySelectorAll('#melody .col')].slice(0, 6).map((c) => [c.querySelector('.ch').textContent, c.dataset.finger, getComputedStyle(c.querySelector('.ch')).color]));
   assert.deepEqual(inks.map((x) => x[1]), ['li', 'ri', 'th', 'rr', 'lp', 'th']);
-  assert.equal(inks[1][2], 'rgb(152, 63, 18)', 'J: indice destro in arancio scuro');
-  assert.equal(inks[3][2], 'rgb(29, 92, 130)', 'L: anulare in blu scuro');
+  const rgb = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(', ')})`;
+  assert.equal(inks[0][2], rgb(DITA.TEXT.li), 'F: indice sinistro, arancio della mano sinistra (più scuro)');
+  assert.equal(inks[1][2], rgb(DITA.TEXT.ri), 'J: indice destro, stesso arancio nella tonalità della destra');
+  assert.equal(inks[3][2], rgb(DITA.TEXT.rr), 'L: anulare destro in blu');
+  assert.equal(inks[4][2], rgb(DITA.TEXT.lp), 'A: mignolo sinistro in viola');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'catcher');
   // mani: due sagome fuori dalla tastiera; sui tasti nessun indicatore finché non si suona
   const geo = await page.evaluate(() => {
@@ -235,7 +243,7 @@ desktop: {
   });
   assert.ok(near.below && near.beforeControls, 'mani tra il testo e la tastiera, nello stesso riquadro ' + JSON.stringify(near));
   assert.ok(near.width >= 150, `mani grandi abbastanza (${near.width}px)`);
-  assert.deepEqual([near.cueFinger, near.label, near.active, near.cueBg], ['li', 'li', true, 'rgb(226, 180, 92)'], 'segno, etichetta e mano attiva: indice sinistro');
+  assert.deepEqual([near.cueFinger, near.label, near.active, near.cueBg], ['li', 'li', true, rgb(DITA.FILL.li)], 'segno, etichetta e mano attiva: indice sinistro');
   assert.ok(near.cueUnder >= 0 && near.cueUnder < 16, 'segno subito sotto la lettera ' + near.cueUnder);
   // crediti completi, generati dal catalogo: ogni brano compare
   const credits = await page.textContent('#credits-songs');
@@ -298,7 +306,7 @@ desktop: {
     nextRing: getComputedStyle(document.querySelector('.key.is-next .cap')).boxShadow.includes('rgb(255, 255, 255)'),
     label: document.getElementById('finger').textContent,
   }));
-  assert.deepEqual(sug, { up: ['lm'], colored: 1, next: ['e'], nextBg: '#6fc293', nextRing: true, label: '«e»: medio sinistro' }, 'dito, tasto e nome coerenti a riposo');
+  assert.deepEqual(sug, { up: ['lm'], colored: 1, next: ['e'], nextBg: DITA.FILL.lm, nextRing: true, label: '«e»: medio sinistro' }, 'dito, tasto e nome coerenti a riposo');
   await shot(page, 'suona-02-suggerimento-e');
   await page.keyboard.type('e');
   const quick = await page.evaluate(() => ({
@@ -671,14 +679,23 @@ frasi: {
 
   // ---- tempo: consigliato e traguardo a un clic, percentuali intermedie, limiti ----
   await page.click('#preset-rec');
-  assert.deepEqual([await page.inputValue('#pct'), await page.textContent('#tempo-read')], ['55', '17 parole/min · 88 battiti']);
-  assert.match(await status(page), /Tempo consigliato per iniziare: 55% · 17 parole al minuto\. Il traguardo è il 100% \(31 parole al minuto\)/);
+  assert.deepEqual([await page.inputValue('#pct'), await page.textContent('#tempo-read')], ['55', '17 parole al minuto · 88 battiti al minuto.']);
+  assert.match(await status(page), /Tempo fisso: 55% del brano, la velocità consigliata per iniziare\. Il brano originale è il 100%\./);
   await page.click('#preset-goal');
   assert.equal(await page.evaluate(() => DDSuonaApp.state.bpm), 160);
-  assert.match(await status(page), /Tempo del brano: 100% · 31 parole al minuto/);
+  assert.match(await status(page), /Tempo fisso: 100%, la velocità del brano originale\./);
+  // cursore del pannello: stessi limiti del campo, passo 1%, frecce del 5%, segni sotto il punto giusto; al rilascio cambia il tempo
+  const rg = await page.evaluate(() => { const r = document.getElementById('pct-range'), at = (id) => document.getElementById(id).style.getPropertyValue('--at');
+    return { min: r.min, max: r.max, step: r.step, value: r.value, rec: at('preset-rec'), goal: at('preset-goal') }; });
+  assert.deepEqual(rg, { min: '31', max: '125', step: '1', value: '100',
+    rec: `${((55 - Number(rg.min)) / (125 - Number(rg.min)) * 100).toFixed(1)}%`, goal: `${((100 - Number(rg.min)) / (125 - Number(rg.min)) * 100).toFixed(1)}%` });
+  await page.focus('#pct-range');
+  await page.keyboard.press('ArrowLeft');
+  assert.deepEqual(await page.evaluate(() => [DDSuonaApp.state.pct, document.getElementById('pct-range').getAttribute('aria-valuetext'), document.getElementById('pct').value]), [95, '95% del brano', '95']);
+  await page.click('#preset-goal');
   await setPct(page, 45);
   assert.equal(await page.evaluate(() => DDSuonaApp.state.bpm), 72);
-  assert.deepEqual(await page.$$eval('.presets button', (bs) => bs.map((b) => b.getAttribute('aria-pressed'))), ['false', 'false'], 'tempo intermedio: né consigliato né traguardo');
+  assert.deepEqual(await page.$$eval('.presets button', (bs) => bs.map((b) => b.getAttribute('aria-pressed'))), ['false', 'false'], 'tempo intermedio: né consigliato né brano originale');
   await page.click('#pct-up');
   assert.deepEqual(await page.evaluate(() => [DDSuonaApp.state.pct, DDSuonaApp.state.bpm]), [50, 80]);
   await setPct(page, 500);
@@ -689,8 +706,26 @@ frasi: {
   // minimo del brano in note al secondo: l'Inno non scende sotto 50 battiti (0,8 note al secondo)
   await setPct(page, 10);
   assert.equal(await page.evaluate(() => DDSuonaApp.state.bpm), D.minBpm(D.songById('ode')));
-  assert.match(await page.textContent('#tempo-read'), /\(chiesto 10%\)/);
+  assert.match(await page.textContent('#tempo-read'), /^Chiesto 10%, si suona al \d+%: /);
+  assert.equal(await page.textContent('#tl-fix-note'), ' (chiesto 10%)', 'anche nella barra');
   assert.equal(await page.isDisabled('#pct-down'), true, 'al minimo il meno è spento');
+  // campo e cursore mostrano lo stesso valore effettivo, dentro i loro limiti
+  const lim = () => page.evaluate(() => { const r = document.getElementById('pct-range'), f = document.getElementById('pct');
+    return [r.value, r.getAttribute('aria-valuetext'), f.value, f.min, f.max, r.min, r.max]; });
+  assert.deepEqual(await lim(), ['31', '31% del brano', '31', '31', '125', '31', '125'], 'minimo: campo e cursore coerenti');
+  await page.focus('#pct-range');
+  await page.keyboard.press('ArrowRight');
+  assert.deepEqual((await lim()).slice(0, 3), ['35', '35% del brano', '35'], 'freccia dal minimo: 35%');
+  await setPct(page, 97);
+  assert.deepEqual((await lim()).slice(0, 3), ['97', '97% del brano', '97'], 'il cursore non arrotonda ai multipli di 5');
+  await page.focus('#pct-range');
+  await page.keyboard.press('ArrowLeft');
+  assert.deepEqual((await lim()).slice(0, 3), ['95', '95% del brano', '95'], 'freccia dopo un valore scritto: passo del 5% da lì');
+  await setPct(page, 500);
+  assert.deepEqual((await lim()).slice(0, 3), ['125', '125% del brano', '125'], 'massimo: 200 battiti');
+  await page.focus('#pct-range');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.evaluate(() => DDSuonaApp.state.bpm), D.BPM_MAX);
   await setPct(page, 45);
   const m72 = await page.evaluate(() => DDSuonaApp.piano.log.length);
   const fx72 = await page.evaluate(() => DDSuonaApp.state.fx.length);
@@ -871,7 +906,7 @@ catalogo: {
   await page.click('#btn-resume');
   // il messaggio d'avvio del brano sparisce al primo tasto giusto
   await useSong(page, 'passi');
-  assert.match(await status(page), /«Passi di casa»\. Tempo del brano: 100%/);
+  assert.match(await status(page), /«Passi di casa»\. Tempo fisso: 100%, la velocità del brano originale\./);
   await page.keyboard.type('f');
   assert.equal(await status(page), '', 'niente messaggio d\'avvio dopo il primo tasto');
   // tappa del percorso: il ripasso della K resta sulle lettere già introdotte (f j d k)
@@ -1052,7 +1087,8 @@ catalogo: {
   await follow();
   last = await page.evaluate(() => DDSuonaApp.state.history.at(-1));
   assert.ok(last.rhythm.steady >= 80, 'regolare ' + last.rhythm.steady);
-  assert.match(await page.textContent('#res-metrics'), new RegExp(`circa ${last.rhythm.bpm} al minuto, regolare al ${last.rhythm.steady}%`));
+  // ritmo con le stesse parole del tempo: percentuale del brano, niente battiti
+  assert.match(await page.textContent('#res-metrics'), new RegExp(`Tempo \\(fisso\\)200% del branoRitmocirca il ${Math.round(last.rhythm.bpm / 60 * 100)}% del brano, regolare al ${last.rhythm.steady}%`));
   // percorso: Passi di casa pulito e regolare -> la tappa dopo, con le lettere nuove (mai un blocco)
   assert.equal(await page.textContent('#btn-advice'), 'Prossima tappa: «Studio: A e L»');
   assert.match(await page.textContent('#res-next'), /Prossima tappa: «Studio: A e L» \(nuove: a l\)/);
@@ -1694,19 +1730,24 @@ guida: {
   // ---- tempo ai limiti: minimo del brano in note al secondo, massimo 200; si ricorda la percentuale chiesta ----
   await useSong(page, 'per-elisa');
   await setPct(page, 50);
-  assert.deepEqual(await page.evaluate(() => [DDSuonaApp.state.bpm, DDSuonaApp.state.pct, document.getElementById('tempo-read').textContent]), [30, 50, '18 parole/min · 30 battiti'], 'Per Elisa al 50% esiste davvero (prima il minimo di 40 battiti la portava al 67%)');
+  assert.deepEqual(await page.evaluate(() => [DDSuonaApp.state.bpm, DDSuonaApp.state.pct, document.getElementById('tempo-read').textContent]), [30, 50, '18 parole al minuto · 30 battiti al minuto.'], 'Per Elisa al 50% esiste davvero (prima il minimo di 40 battiti la portava al 67%)');
   await setPct(page, 25);
   const minE = D.minBpm(D.songById('per-elisa'));
   assert.deepEqual(await page.evaluate(() => [DDSuonaApp.state.bpm, DDSuonaApp.state.pct]), [minE, 25]);
-  assert.match(await page.textContent('#tempo-read'), /\(chiesto 25%\)$/);
+  assert.match(await page.textContent('#tempo-read'), /^Chiesto 25%, si suona al \d+%: /);
   assert.match(await page.getAttribute('#tempo-read', 'title'), new RegExp(`sarebbe 15 battiti: si suona a ${minE}, il minimo per questo brano \\(0,8 note al secondo\\)`));
+  // fuori dal dettaglio la spiegazione è in percentuale, senza battiti
+  assert.match(await status(page), /Il 25% di «Per Elisa» è sotto il minimo di questo brano: si suona al \d+%\./);
+  assert.doesNotMatch(await status(page), /battit/);
+  assert.doesNotMatch(await page.getAttribute('#tl-fix-note', 'title'), /battit/);
   await pickPhrase(page, 0);
   await playRest(page);
-  assert.match(await page.textContent('#res-path'), new RegExp(`Tempo scelto: ${Math.round(minE / 60 * 100)}% del brano.*il minimo per questo brano`));
+  assert.match(await page.textContent('#res-path'), new RegExp(`Tempo scelto: ${Math.round(minE / 60 * 100)}% del brano.*il minimo di questo brano`));
+  assert.doesNotMatch(await page.textContent('#res-path'), /battit/);
   await useSong(page, 'ode');
   await setPct(page, 167);
   assert.deepEqual(await page.evaluate(() => [DDSuonaApp.state.bpm, DDSuonaApp.state.pct]), [200, 167], 'Inno: massimo 200');
-  assert.match(await page.textContent('#tempo-read'), /\(chiesto 167%\)/);
+  assert.match(await page.textContent('#tempo-read'), /^Chiesto 167%, si suona al 125%: /);
   assert.match(await page.getAttribute('#tempo-read', 'title'), /sarebbe 267 battiti: si suona a 200, il massimo/);
   assert.equal(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).tempos.ode, KEY), 167, 'si ricorda la percentuale chiesta');
   // ogni brano ricorda la sua: Per Elisa riparte dal 25% chiesto, l'Inno dal 167%
@@ -1714,7 +1755,7 @@ guida: {
   assert.equal(await page.evaluate(() => DDSuonaApp.state.pct), 25);
   // solo arrotondamento, nessun limite: niente «minimo» né «chiesto»
   await setPct(page, 75);
-  assert.deepEqual(await page.evaluate(() => [DDSuonaApp.state.bpm, document.getElementById('tempo-read').textContent, document.getElementById('tempo-read').title]), [45, '26 parole/min · 45 battiti', ''], 'nessun falso limite');
+  assert.deepEqual(await page.evaluate(() => [DDSuonaApp.state.bpm, document.getElementById('tempo-read').textContent, document.getElementById('tempo-read').title]), [45, '26 parole al minuto · 45 battiti al minuto.', ''], 'nessun falso limite');
   await pickPhrase(page, 0);
   await playRest(page);
   assert.ok(!/minimo|massimo|chiesto/.test(await page.textContent('#res-path')), 'riepilogo senza falsi limiti');
@@ -2243,16 +2284,24 @@ palchi: {
       const fingers = [...new Set([...document.querySelectorAll('#melody .col:not(.done):not(.sp) .ch')].map((e) => getComputedStyle(e).color))];
       const out = {
         letters: Math.min(...fingers.map((f) => __cr(f, sheet))), fingerCount: fingers.length,
+        // scritte dei tasti accesi nel colore pieno del dito (tastiera piatta)
+        keys: Math.min(...[...document.querySelectorAll('#keyboard .key[data-ch][data-finger]:not(.mod) .cap')].map((c) => { const d = document.createElement('i'); d.style.color = 'var(--fc)'; c.appendChild(d); const bg = getComputedStyle(d).color; d.remove(); return __cr(getComputedStyle(c).color, bg); })),
+        // ogni dito, sinistra e destra: lettera sulla carta (anche i dita assenti dal brano)
+        allFingers: Math.min(...['lp', 'lr', 'lm', 'li', 'lt', 'rt', 'ri', 'rm', 'rr', 'rp'].map((f) => { const d = document.createElement('i'); d.dataset.finger = f; d.style.color = 'var(--fi)'; document.getElementById('melody').appendChild(d); const c = getComputedStyle(d).color; d.remove(); return __cr(c, sheet); })),
+        // le due tonalità dello stesso dito si distinguono (luminosità)
+        sides: Math.min(...['p', 'r', 'm', 'i', 't'].map((k) => { const c = (f) => { const d = document.createElement('i'); d.dataset.finger = f; d.style.color = 'var(--fi)'; document.getElementById('melody').appendChild(d); const v = getComputedStyle(d).color; d.remove(); return v; }; return __cr(c('l' + k), c('r' + k)); })),
         label: __cr(col('#finger'), sheet), soft: __cr(col('.next-phrase'), sheet), hint: __cr(col('.drag-hint'), sheet),
         space: __cr(__css('--sp-ink'), sheet), title: __cr(col('#piece-title'), night), meta: __cr(col('#piece-meta span:not(.genre)'), night),
-        genre: __cr(col('#piece-meta .genre'), night), status: __cr(col('#status'), night), tempo: __cr(col('#tempo-read'), night2),
+        genre: __cr(col('#piece-meta .genre'), night), status: __cr(col('#status'), night), tempo: __cr(col('#tempo-read'), night2), tempoNow: __cr(col('.tl-of-fix'), night2),
         tempoLabel: __cr(col('.tempo-label'), night2), primary: __cr(getComputedStyle(document.getElementById('btn-listen')).color, getComputedStyle(document.getElementById('btn-listen')).backgroundColor),
         preset: (() => { const b = document.getElementById('preset-goal'), cs = getComputedStyle(b); return __cr(cs.color, /rgba\(0, 0, 0, 0\)|transparent/.test(cs.backgroundColor) ? night2 : cs.backgroundColor); })(), toggle: __cr(col('#btn-scroll'), night), mode: __cr(col('.mode-note'), night),
       };
       return out;
     });
     assert.ok(c.fingerCount >= 3, `${stage}: lettere colorate per dito`);
-    for (const [k, v] of Object.entries(c)) if (k !== 'fingerCount') assert.ok(v >= 4.5, `${stage}: contrasto ${k} ${v} sotto 4,5:1`);
+    for (const [k, v] of Object.entries(c)) if (k !== 'fingerCount' && k !== 'sides') assert.ok(v >= 4.5, `${stage}: contrasto ${k} ${v} sotto 4,5:1`);
+    assert.ok(c.sides >= 1.6, `${stage}: mano sinistra e destra dello stesso dito si distinguono (${c.sides}:1)`);
+    console.log(`  ${stage}: lettere ≥ ${c.allFingers}:1, tasti accesi ≥ ${c.keys}:1, sinistra/destra ≥ ${c.sides}:1`);
     await shot(page, `suona-60-palco-${stage}`);
   }
   // riepilogo su ogni palco: verdetto, testo e numeri leggibili
@@ -2484,7 +2533,7 @@ review: {
   await setPct(page, 100);
   await page.click('#pct-up');
   assert.equal(await page.evaluate(() => DDSuonaApp.state.bpm), 63);
-  assert.match(await status(page), /^Tempo: 105% del brano · \d+ parole al minuto, oltre il traguardo del 100%/);
+  assert.match(await status(page), /^Tempo fisso: 105% del brano, più veloce dell'originale\./);
   // al limite dei 200 battiti: valore mostrato e massimo arrotondati allo stesso modo, campo valido
   await setPct(page, 330);
   await page.click('#pct-up');
@@ -2551,6 +2600,9 @@ maestro: {
   assert.equal(await page.getAttribute('#btn-maestro', 'aria-pressed'), 'true');
   assert.equal(await page.isVisible('#tempo-live'), true, 'indicatore del tempo in vista');
   assert.equal(await page.isVisible('#pct'), false, 'la percentuale fissa resta nella modalità Tempo fisso');
+  assert.equal(await page.isVisible('#pct-range'), false, 'il cursore solo col tempo fisso');
+  assert.equal(await page.textContent('#tempo-label'), 'Il tempo ti segue:');
+  assert.match((await page.textContent('#tempo-live')).replace(/\s+/g, ' ').trim(), /^ora \d+% del brano$/, 'barra: una frase sola, senza battiti');
   const song = await page.evaluate(() => ({ bpm: DDSuonaApp.state.song.bpm, rec: DDSuona.recommendedPct(DDSuonaApp.state.song), now: DDSuonaApp.state.bpm }));
   assert.equal(song.now, DDSuona.bpmForPct ? song.now : song.now);
   assert.equal(await page.textContent('#tl-pct'), `${song.rec}%`, 'si parte dal tempo consigliato');
@@ -2626,6 +2678,9 @@ maestro: {
   const up = await page.evaluate(() => ({ bpm: DDSuonaApp.state.bpm, trace: DDSuonaApp.state.run.follow.trace, trend: document.getElementById('tempo-live').dataset.trend, pct: document.getElementById('tl-pct').textContent }));
   assert.ok(up.bpm > song.now, `Segue te accelera con tasti rapidi: ${song.now} → ${up.bpm}`);
   assert.equal(up.trend, 'up');
+  // il dettaglio del pannello (parole e battiti) segue il tempo, non resta a quello di partenza
+  assert.equal(await page.textContent('#tempo-read'), `Ora: ${Math.round(D.wpmAt(D.songById('passi'), up.bpm))} parole al minuto · ${up.bpm} battiti al minuto.`);
+  assert.equal(await page.textContent('#tl-note'), 'accelera', 'la freccia ha la sua parola');
   assert.notEqual(up.pct, `${song.rec}%`, 'l\'indicatore si muove');
   assert.ok(up.trace.every((p, k, a) => k === 0 || Math.abs(p - a[k - 1]) <= 3.05), 'niente scatti: al massimo 3 punti per nota');
   await shot(page, 'maestro-segue-te');
@@ -2643,7 +2698,8 @@ maestro: {
   const s1 = await page.evaluate(() => DDSuonaApp.state.history.at(-1));
   assert.ok(s1.follow.measured && s1.follow.reachedPct > s1.follow.startPct);
   assert.match(await page.textContent('#res-path'), new RegExp(`2\\. Tempo raggiunto: ${s1.follow.reachedPct}% del brano`));
-  assert.match(await page.textContent('#res-path'), /Segue te: sei partito dal/);
+  assert.match(await page.textContent('#res-path'), /Il tempo ti ha seguito: sei partito dal \d+% e sei arrivato al \d+% del brano/);
+  assert.match(await page.textContent('#res-metrics'), /Tempo \(ti segue\)dal \d+% al \d+% del brano/);
   assert.equal((await saved()).songs.passi.bestTempo, s1.follow.reachedBpm, 'record di tempo = tempo raggiunto');
   const bell = await page.textContent('#bell-text');
   assert.match(bell, /^In questo giro hai scritto in media a \d+ parole al minuto \(\d+ caratteri giusti in \d+ secondi, pause e ascolti esclusi\)\. Nello studio di Dhakal e altri, CHI 2018/);
@@ -2657,6 +2713,8 @@ maestro: {
   await page.click('[data-tempo="fisso"]');
   assert.equal(await page.isVisible('#pct'), true);
   assert.equal(await page.isVisible('#tempo-live'), false);
+  assert.equal(await page.isVisible('#pct-range'), true, 'col tempo fisso compare il cursore');
+  assert.equal(await page.textContent('#tempo-label'), 'Tempo fisso:');
   const fixed = await page.evaluate(() => DDSuonaApp.state.bpm);
   for (const ch of 'fjf jfj') { await page.keyboard.type(ch); await page.waitForTimeout(250); }
   assert.equal(await page.evaluate(() => DDSuonaApp.state.bpm), fixed, 'tempo fisso: invariato');
@@ -2664,12 +2722,32 @@ maestro: {
   assert.equal((await saved()).tempoMode, 'fisso');
   await page.click('[data-tempo="segui"]');
   assert.equal((await saved()).tempoMode, 'segui');
+  // ---- da tastiera: una sola fermata Tab per gruppo, frecce per scegliere, il fuoco resta sulla scelta ----
+  const tabStops = () => page.evaluate(() => ['.tempo-mode', '.listen-at'].map((g) => [...document.querySelectorAll(`${g} [role="radio"]`)].map((b) => b.tabIndex)));
+  assert.deepEqual(await tabStops(), [[0, -1], [0, -1]], 'solo la scelta attiva è nel percorso Tab');
+  await page.focus('[data-tempo="segui"]');
+  await page.keyboard.press('ArrowDown');
+  const kbFix = await page.evaluate(() => ({ mode: DDSuonaApp.state.tempoMode, focus: document.activeElement.dataset.tempo || document.activeElement.id }));
+  assert.deepEqual(kbFix, { mode: 'fisso', focus: 'fisso' }, 'freccia: sceglie Fisso e il fuoco resta lì');
+  assert.deepEqual(await tabStops(), [[-1, 0], [0, -1]]);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'pct-range', 'da Fisso con Tab si arriva al cursore');
+  await page.focus('[data-tempo="fisso"]');
+  await page.keyboard.press('ArrowUp');
+  await page.focus('[data-tempo="fisso"]');
+  await page.keyboard.press('Space');
+  assert.deepEqual(await page.evaluate(() => [DDSuonaApp.state.tempoMode, document.activeElement.dataset.tempo]), ['fisso', 'fisso'], 'Spazio: sceglie e il fuoco resta');
+  // nome breve, spiegazione come descrizione (non letta due volte)
+  assert.deepEqual(await page.evaluate(() => { const b = document.querySelector('[data-tempo="segui"]'); const ids = b.getAttribute('aria-labelledby');
+    return [ids && document.getElementById(ids).textContent, b.getAttribute('aria-describedby')]; }), ['Ti segue', 'tm-segui-d']);
+  await page.click('[data-tempo="segui"]');
+  assert.equal((await saved()).tempoMode, 'segui');
 
   // ---- ascolto: al tempo del brano per default, «al mio tempo» a scelta (ricordata) ----
   await page.click('#btn-listen');
   await page.waitForFunction(() => DDSuonaApp.state.preview);
   assert.equal(await page.evaluate(() => DDSuonaApp.state.preview.bpm), song.bpm, 'ascolto al 100% del brano');
-  assert.match(await status(page), /al tempo del brano/);
+  assert.match(await status(page), /alla velocità del brano/);
   // (Passi di casa parte dal 100%: i due tempi possono coincidere, si aspetta l'ascolto nuovo)
   const p0 = await page.evaluate(() => DDSuonaApp.state.preview.startedAt);
   await page.click('[data-listen="mio"]');
@@ -2975,7 +3053,7 @@ ritmo: {
     await page.keyboard.type(s.expected);
     seen.push(await page.evaluate(() => { const S = DDSuonaApp.state, a = S.follow.anchor; return {
       pos: S.run.pos, status: document.getElementById('status').textContent, dense: document.getElementById('tempo-live').dataset.dense || null,
-      pct: document.getElementById('tl-pct').textContent, wpm: document.getElementById('tl-wpm').textContent,
+      pct: document.getElementById('tl-pct').textContent, wpm: document.getElementById('tl-note').textContent,
       nps: a ? a.bpm / 60 / (a.toBeat - a.fromBeat) : null, rate: S.run.follow.rate, bpm: S.bpm, scroll: a ? a.bpm : null, mb: a ? a.measureBpm : null }; }));
     if (k === 7) await shot(page, 'ritmo-tempo-che-cala');
     if (k < 11) await page.waitForTimeout(900);

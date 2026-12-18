@@ -594,12 +594,13 @@ export class Hands3D {
     const want = {};
     const press = new Map();
     const glowWant = new Map();
+    const glowBy = new Map();            // tasto -> dito che lo punta (il colore della luce è quello del dito)
     const move = {};
     for (const f of FINGERS) {
       const m = tl ? tl.tracks[f] : this.motions[f];
       want[f] = m.at(tT).clone();
       if (m.contactKey) press.set(m.contactKey, Math.max(press.get(m.contactKey) || 0, m.depth));
-      if (m.aimKey) glowWant.set(m.aimKey, Math.max(glowWant.get(m.aimKey) || 0, m.aim));
+      if (m.aimKey && m.aim >= (glowWant.get(m.aimKey) || 0)) { glowWant.set(m.aimKey, m.aim); glowBy.set(m.aimKey, f); }
       move[f] = Math.max(smooth01(want[f].distanceTo(this.homeTips[f]) / MOVE_FULL), m.aimKey ? m.aim : 0);
     }
     if (!tl) for (const f of FINGERS) if (this.motions[f].wps.length > 40) this.motions[f].prune(now - 2);
@@ -610,7 +611,7 @@ export class Hands3D {
       const prev = this.keyGlow.get(e.key) || 0;
       const g = Math.max(glowWant.get(e.key) || 0, prev * decay);
       if (g > 0.01) this.keyGlow.set(e.key, g); else this.keyGlow.delete(e.key);
-      this.kb.set(e.key, press.get(e.key) || 0, g > 0.01 ? g : 0);
+      this.kb.set(e.key, press.get(e.key) || 0, g > 0.01 ? g : 0, glowBy.get(e.key) || null);
     }
     this.kb.update();
     // punta e opacità del dito che si muove, nel colore del suo dito
@@ -618,7 +619,7 @@ export class Hands3D {
     for (const f of FINGERS) {
       if (move[f] <= 0) continue;
       const m = tl ? tl.tracks[f] : this.motions[f];
-      const color = FINGER_COLORS[f[1] === 't' ? 'th' : f];
+      const color = FINGER_COLORS[f];
       tints[f[0]][FINGER_OF[f[1] === 't' ? 'h' : f[1]]] = [color, m.aimKey ? m.aim : 0, move[f]];
     }
     this.hands.left.setFingers(tints.l); this.hands.right.setFingers(tints.r);
@@ -678,7 +679,7 @@ export class Hands3D {
     const st = styleOf(v);
     const look = { skin, opacity: v.opacity, nail: v.nail, rimBoost: st.rimBoost, fingerTint: st.fingerTint, activeOpacity: ACTIVE_OPACITY, build: v.build || 0, hair: v.hair };
     const fc = (side) => Object.fromEntries(['thumb', 'index', 'middle', 'ring', 'pinky'].map((mf) => [mf,
-      FINGER_COLORS[mf === 'thumb' ? 'th' : side + { index: 'i', middle: 'm', ring: 'r', pinky: 'p' }[mf]]]));
+      FINGER_COLORS[side + { thumb: 't', index: 'i', middle: 'm', ring: 'r', pinky: 'p' }[mf]]]));
     this.hands.left.setLook({ ...look, fingerColors: fc('l') });
     this.hands.right.setLook({ ...look, fingerColors: fc('r') });
     this.kb.setLabelsOnTop(st.labels);

@@ -45,10 +45,7 @@
   --cap-top: #463c4e;
   --cap-text: #e9e0d6;
   --skin: #e9dccb;
-  --f-lp: #b78ad8; --f-lr: #6eb2d8; --f-lm: #6fc293; --f-li: #e2b45c;
-  --f-ri: #e59a6b; --f-rm: #6fc293; --f-rr: #6eb2d8; --f-rp: #b78ad8; --f-th: #c9bdd2;
-  /* le stesse dita in inchiostro scuro, leggibili sulla carta (contrasto almeno 4,5:1) */
-  --fi-p: #6a3d94; --fi-r: #1d5c82; --fi-m: #21673d; --fi-li: #7a4f00; --fi-ri: #983f12; --fi-th: #4f4260;
+  /* colori delle dita (--f-* pieni, --fi-* lettere sulla carta): css/dita.css, gli stessi di js/dita.js */
   --display: "Bodoni Moda", "Didot", Georgia, serif;
   --title: var(--display);          /* carattere dei titoli: cambia col palco */
   --title-style: normal;
@@ -324,22 +321,19 @@ body[data-drag="on"] .score, .score:active { cursor: grabbing; }
   grid-row: 2; font-family: var(--body); font-weight: 500; font-size: calc(var(--step) * .7); line-height: 1.12;
   color: var(--fi, var(--ink)); position: relative; padding: 0 .04em;
 }
-.col[data-finger="lp"], .col[data-finger="rp"] { --fi: var(--fi-p); }
-.col[data-finger="lr"], .col[data-finger="rr"] { --fi: var(--fi-r); }
-.col[data-finger="lm"], .col[data-finger="rm"] { --fi: var(--fi-m); }
-.col[data-finger="li"] { --fi: var(--fi-li); }
-.col[data-finger="ri"] { --fi: var(--fi-ri); }
-/* maiuscola: piccolo segno di Maiusc nel colore del mignolo che lo preme */
-.col[data-shift] .ch::before { content: "⇧"; position: absolute; left: -.45em; top: -.05em; font-size: .42em; font-weight: 700; color: var(--fi-p); }
+/* --fi (colore della lettera) viene da [data-finger] in css/dita.css */
+/* maiuscola: piccolo segno di Maiusc nel colore del mignolo che lo preme (mano opposta) */
+.col[data-shift] .ch::before { content: "⇧"; position: absolute; left: -.45em; top: -.05em; font-size: .42em; font-weight: 700; color: var(--fi-sh, var(--fi-lp)); }
+.col[data-shift="rp"] { --fi-sh: var(--fi-rp); }
 /* tasto morto (US): puntino sotto la lettera, due tasti per una nota */
-.col.dead .ch::after { content: ""; position: absolute; left: 50%; bottom: 0; width: .14em; height: .14em; margin-left: -.07em; border-radius: 50%; background: var(--fi-p); }
+.col.dead .ch::after { content: ""; position: absolute; left: 50%; bottom: 0; width: .14em; height: .14em; margin-left: -.07em; border-radius: 50%; background: var(--fi, var(--ink)); }
 .col.nokey .ch { color: var(--err); text-decoration: underline wavy; }
 /* Spazio: tasto-spazio stilizzato, largo, pieno nel colore del pollice (inchiostro scuro, contrasto ≥ 4,5:1), alto
    come le lettere, con la barretta chiara del pollice */
-.col.sp .ch { color: var(--fi-th); line-height: 1.12; }
+.col.sp .ch { color: var(--fi, var(--fi-th)); line-height: 1.12; }
 .spk {
   position: relative; display: inline-block; vertical-align: -.04em; width: calc(var(--step) * .74); height: calc(var(--step) * .44);
-  border-radius: calc(var(--step) * .11); background: var(--fi-th); box-shadow: 0 2px 0 color-mix(in oklab, var(--fi-th) 60%, black);
+  border-radius: calc(var(--step) * .11); background: var(--fi, var(--fi-th)); box-shadow: 0 2px 0 color-mix(in oklab, var(--fi, var(--fi-th)) 60%, black);
 }
 .spk-bar { position: absolute; left: 24%; right: 24%; bottom: 22%; height: max(3px, calc(var(--step) * .07)); border-radius: 999px; background: var(--sheet-solid, var(--paper)); }
 .col.sp.current .spk { transform: scale(1.1); box-shadow: 0 0 0 3px var(--paper), 0 0 0 5.5px var(--ink); }
@@ -427,12 +421,7 @@ body[data-drag="on"] .score, .score:active { cursor: grabbing; }
 .listen[aria-pressed="true"] .ic-play { display: none; }
 .listen[aria-pressed="true"] .ic-stop { display: inline; }
 .tempo { display: inline-flex; align-items: center; gap: .25rem; padding: .2rem .25rem .2rem .7rem; border: 1px solid var(--line); border-radius: 12px; background: var(--night-2); }
-.tempo-label { font-size: .88rem; color: var(--muted); margin-right: .2rem; }
-.tempo-read { font-size: .88rem; color: var(--text); margin: 0 .5rem 0 .3rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.presets { display: inline-flex; gap: .2rem; padding-left: .4rem; border-left: 1px solid var(--line); }
-.presets button { border: 1px solid transparent; background: transparent; border-radius: 8px; padding: .32rem .55rem; font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 600; font-size: .9rem; white-space: nowrap; }
-.presets button:hover { color: var(--text); border-color: var(--line); }
-.presets button[aria-pressed="true"] { background: var(--brass); color: var(--brass-ink); }
+.tempo-label { font-size: .92rem; color: var(--text); font-weight: 600; margin-right: .1rem; white-space: nowrap; }
 .stepper { display: inline-flex; align-items: center; }
 .pct-box { display: inline-flex; align-items: center; gap: .1rem; font-weight: 700; }
 .stepper .step:disabled { opacity: .35; cursor: default; }
@@ -484,12 +473,6 @@ body[data-drag="on"] .score, .score:active { cursor: grabbing; }
 .keyboard .key.space .cap { font-size: clamp(.65rem, 1.1vw, .8rem); font-weight: 600; color: #1b141f; }
 .key[data-ch] { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .bump { position: absolute; left: 50%; top: 80%; width: 22%; height: 3px; transform: translateX(-50%); border-radius: 2px; background: #cbbfcd; opacity: .8; pointer-events: none; }
-[data-finger="lp"], [data-finger="rp"] { --fc: var(--f-lp); }
-[data-finger="lr"], [data-finger="rr"] { --fc: var(--f-lr); }
-[data-finger="lm"], [data-finger="rm"] { --fc: var(--f-lm); }
-[data-finger="li"] { --fc: var(--f-li); }
-[data-finger="ri"] { --fc: var(--f-ri); }
-[data-finger="th"], [data-finger="th-l"] { --fc: var(--f-th); }
 /* colori pieni del dito, come nella guida: il legame colore-dito resta dove serve. Inchiostro scuro sui tasti. */
 .keyboard .key[data-ch] .cap {
   background: linear-gradient(180deg, color-mix(in oklab, var(--fc) 88%, white), var(--fc)); color: #1b141f;
@@ -512,12 +495,6 @@ body[data-drag="on"] .score, .score:active { cursor: grabbing; }
 .kbdot-ring { fill: none; stroke: var(--fc, var(--brass)); stroke-width: 2.5; opacity: 0; transform-box: fill-box; transform-origin: center; }
 .kbdot-ring.hit { animation: ring .46s ease-out; }
 @keyframes ring { 0% { opacity: 1; transform: scale(.5); } 100% { opacity: 0; transform: scale(1.6); } }
-.kbdot[data-finger="lp"], .kbdot[data-finger="rp"] { --fc: var(--f-lp); }
-.kbdot[data-finger="lr"], .kbdot[data-finger="rr"] { --fc: var(--f-lr); }
-.kbdot[data-finger="lm"], .kbdot[data-finger="rm"] { --fc: var(--f-lm); }
-.kbdot[data-finger="li"] { --fc: var(--f-li); }
-.kbdot[data-finger="ri"] { --fc: var(--f-ri); }
-.kbdot[data-finger="th"] { --fc: var(--f-th); }
 
 /* ---------- Risultati ---------- */
 .results { background: var(--sheet-bg, var(--paper)); color: var(--ink); border-radius: var(--r-sheet); padding: clamp(1.2rem, 3vw, 2rem) clamp(1.4rem, 4vw, 2.4rem); box-shadow: 0 30px 60px -30px #000c; }
@@ -577,8 +554,6 @@ body[data-state="done"] .instrument { opacity: .45; }
   .picto-box { width: 150px; }
   .finger { font-size: .85rem; }
   .next-phrase { text-align: left; font-size: .85rem; }
-  .tempo-read { flex-basis: 100%; margin: 0; }
-  .presets { border-left: 0; padding-left: 0; }
   .controls .spacer { display: none; }
   .scope { width: 100%; }
   .scope-all { min-width: 0; }
@@ -589,7 +564,6 @@ body[data-state="done"] .instrument { opacity: .45; }
   .scope .scope-all { width: auto; }
   .ph-name { white-space: nowrap; }
   .tempo { flex-wrap: wrap; row-gap: .2rem; }
-  .presets button { padding: .35rem .45rem; }
   /* al telefono si suona toccando: tasti alti 38 px in ogni formato, anche se stretti; la fila F (che non scrive) non
      si disegna, così la tastiera resta alta come prima (--rows-phone lo prepara buildKeyboard) */
   .keyboard { --kh: 38px; --key-h: var(--kh); grid-template-rows: var(--rows-phone); }
@@ -602,7 +576,6 @@ body[data-state="done"] .instrument { opacity: .45; }
 }
 @media (max-width: 420px) {
   #mute-label { display: none; }
-  .tempo-label { display: none; }
 }
 
 /* Laptop basso (1366x768 e simili): testo, mani e tastiera tutti in vista senza scorrere */
@@ -707,11 +680,7 @@ body[data-state="done"] .instrument { opacity: .45; }
 .intro-body p { margin: 0 0 .6rem; max-width: 60ch; }
 .intro-body .intro-slow { font-weight: 700; border-left: 4px solid var(--brass-deep); padding-left: .7rem; }
 .intro-sample { font-size: 2.2rem; font-weight: 600; letter-spacing: .04em; margin: .2rem 0 .6rem !important; }
-.intro-sample b[data-finger="lp"], .intro-sample b[data-finger="rp"] { color: var(--fi-p); }
-.intro-sample b[data-finger="lr"], .intro-sample b[data-finger="rr"] { color: var(--fi-r); }
-.intro-sample b[data-finger="lm"], .intro-sample b[data-finger="rm"] { color: var(--fi-m); }
-.intro-sample b[data-finger="li"] { color: var(--fi-li); }
-.intro-sample b[data-finger="ri"] { color: var(--fi-ri); }
+.intro-sample b[data-finger] { color: var(--fi); }
 .intro-kb { margin: .4rem 0 .8rem; pointer-events: none; container-type: inline-size; }
 .intro-kb .keyboard { padding: 6px; border-radius: 12px; }
 .intro-kb .keyboard { --kh: clamp(24px, 4vw, 36px); }
@@ -789,11 +758,7 @@ body[data-state="done"] .instrument { opacity: .45; }
 .col.lyr .ch { white-space: pre; padding: 0; }
 .col.lyr .l { position: relative; display: inline-block; color: var(--ink-soft); font-weight: 400; }
 .col.lyr .l.attack { font-weight: 600; }
-.col.lyr .l[data-finger="lp"], .col.lyr .l[data-finger="rp"] { color: var(--fi-p); }
-.col.lyr .l[data-finger="lr"], .col.lyr .l[data-finger="rr"] { color: var(--fi-r); }
-.col.lyr .l[data-finger="lm"], .col.lyr .l[data-finger="rm"] { color: var(--fi-m); }
-.col.lyr .l[data-finger="li"] { color: var(--fi-li); }
-.col.lyr .l[data-finger="ri"] { color: var(--fi-ri); }
+.col.lyr .l[data-finger] { color: var(--fi); }
 .col.lyr .l.sp { color: var(--sp-ink); font-size: .6em; }
 .col.lyr .l.ok, .col.done .l { color: var(--ink-done); }
 .col.lyr .l.now { font-weight: 700; text-decoration: underline 3px; text-underline-offset: .12em; }
@@ -845,7 +810,7 @@ body[data-stage="elettronica"] {
   --brass: #43e0ff; --brass-deep: #1aa7c9; --brass-ink: #02161d;
   --paper: #0c1626; --sheet-bg: linear-gradient(180deg, #0c1626, #070c16); --paper-edge: #16233a;
   --ink: #e4f5ff; --ink-soft: #93b3c9; --ink-done: #5c7388;
-  --fi-p: #cfa6f2; --fi-r: #7ccdf2; --fi-m: #7fe0a6; --fi-li: #f5c96f; --fi-ri: #ffaa7c; --fi-th: #c9bdd2; --sheet-solid: #0c1626;
+  --sheet-solid: #0c1626;   /* lettere: colori pieni delle dita (css/dita.css) */
   --staff-line: #43e0ff2e; --head-line: #43e0ff8c; --sp-ink: #6d8ba3; --hit-c: #43e0ff;
   --title: "Chakra Petch", var(--body); --r-sheet: 8px; --hand-fill: #0f1a2b;
   --stage-bg: linear-gradient(180deg, #08142a 0%, transparent 420px);
@@ -942,27 +907,61 @@ body:not([data-hands="3d"]) .hands-panel { bottom: auto; top: .6rem; }
 .hands-panel svg { stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; }
 
 /* ======================================================================================================
- * Tempo: «Segue te» (predefinito, il tempo segue chi suona) o «Tempo fisso» (percentuale, consigliato, traguardo)
+ * Tempo. Barra: una frase («Il tempo ti segue: ora 55% del brano» o «Tempo fisso: − 60% + del brano»).
+ * Pannello: una domanda («Come va il tempo?») con due risposte spiegate; col tempo fisso un cursore in % del brano
+ * con i segni Consigliato e Brano originale; battiti e parole al minuto in piccolo sotto.
  * ==================================================================================================== */
-.tempo-mode { display: inline-flex; gap: .1rem; padding: .12rem; margin-right: .35rem; border: 1px solid var(--line); border-radius: 9px; }
-.tempo-mode button { border: 0; background: transparent; border-radius: 7px; padding: .26rem .55rem; color: var(--muted); font-weight: 600; font-size: .86rem; white-space: nowrap; }
-.tempo-mode button:hover { color: var(--text); }
-.tempo-mode button[aria-checked="true"] { background: var(--brass); color: var(--brass-ink); }
-body[data-tmode="segui"] .tempo .stepper, body[data-tmode="segui"] .presets, body[data-tmode="segui"] .tempo-read { display: none; }
+body[data-tmode="segui"] .tempo .stepper, body[data-tmode="segui"] .tl-of-fix, body[data-tmode="segui"] .tempo-fix { display: none; }
 body:not([data-tmode="segui"]) .tempo-live { display: none; }
-/* indicatore vivo: percentuale grande, barretta che si muove (tacca al 100%), parole al minuto, freccia su o giù */
-.tempo-live { display: inline-flex; align-items: center; gap: .5rem; padding-right: .5rem; font-variant-numeric: tabular-nums; }
+.tempo-live { display: inline-flex; align-items: baseline; gap: .3rem; padding-right: .55rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tl-now, .tl-of { font-size: .92rem; color: var(--text); }
+.tl-of-fix { padding-right: .55rem; white-space: nowrap; }
+.tl-fix-note { margin-left: .3rem; color: var(--muted); }
 .tl-pct { font-size: 1.15rem; min-width: 3.2ch; text-align: right; color: var(--text); }
-.tl-bar { position: relative; width: 6.5rem; height: .5rem; border-radius: 999px; background: var(--line); }
-.tl-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 999px; background: var(--brass); transition: width .35s var(--ease); }
-.tl-goal { position: absolute; left: 66.67%; top: -.22rem; bottom: -.22rem; width: 2px; margin-left: -1px; background: var(--text); border-radius: 1px; }
-.tl-wpm { font-size: .88rem; color: var(--text); white-space: nowrap; }
-.tempo-live::after { content: ""; width: 0; height: 0; border: .32rem solid transparent; opacity: 0; transition: opacity .3s; }
-.tempo-live[data-trend="up"]::after { border-bottom: .45rem solid var(--f-lm); border-top-width: 0; opacity: 1; }
-.tempo-live[data-trend="down"]::after { border-top: .45rem solid var(--brass-deep); border-bottom-width: 0; opacity: 1; }
-/* passaggio fitto: lo scorrimento rallenta per qualche nota, l'indicatore lo dice */
-.tempo-live[data-dense="on"] .tl-wpm { font-weight: 600; }
-.tempo-live[data-dense="on"] .tl-fill { background: var(--brass-deep); }
+/* «accelera» / «rallenta» / «note fitte»: parola sempre scritta, freccia solo come rinforzo */
+.tl-note { font-size: .85rem; color: var(--muted); min-width: 0; }
+.tl-note:empty { display: none; }
+.tempo-live[data-trend="up"] .tl-note::before { content: "↑ "; color: var(--f-rm); }
+.tempo-live[data-trend="down"] .tl-note::before { content: "↓ "; color: var(--brass); }
+.tempo-live[data-dense="on"] .tl-note { color: var(--text); font-weight: 600; }
+.tempo-live[data-dense="on"] .tl-note::before { content: ""; }
+
+/* pannello, prima riga: «Come va il tempo?» con due risposte (una riga ciascuna, la spiegazione accanto), il cursore
+   del tempo fisso con i segni Consigliato (sopra) e Brano originale (sotto), poi «Ascolta:» con due risposte */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.set-tempo { flex: 1 1 100%; display: grid; grid-template-columns: auto auto minmax(12rem, 1fr) auto; align-items: center; gap: .1rem 1rem; min-width: 0; }
+.set-q { margin: 0; font-size: .92rem; font-weight: 700; color: var(--text); white-space: nowrap; }
+.tempo-mode, .listen-at { display: grid; gap: .1rem; }
+.tempo-mode button, .listen-at button {
+  display: flex; align-items: baseline; gap: .5rem; text-align: left; border: 1px solid transparent; background: transparent; border-radius: 8px;
+  padding: .06rem .55rem .08rem 1.6rem; color: var(--muted); position: relative; white-space: nowrap; font-size: .86rem; font-weight: 600;
+}
+.tempo-mode button b { font-size: .92rem; color: var(--text); min-width: 4.4rem; }
+.tempo-mode button span { font-size: .8rem; line-height: 1.25; font-weight: 400; }
+/* pallino della scelta: una o l'altra */
+.tempo-mode button::before, .listen-at button::before {
+  content: ""; position: absolute; left: .5rem; top: 50%; margin-top: -.35rem; width: .7rem; height: .7rem; border-radius: 50%;
+  border: 2px solid var(--muted); box-sizing: border-box; }
+.tempo-mode button:hover, .listen-at button:hover { border-color: var(--line); color: var(--text); }
+.tempo-mode button[aria-checked="true"], .listen-at button[aria-checked="true"] {
+  border-color: color-mix(in oklab, var(--brass) 55%, transparent); background: color-mix(in oklab, var(--brass) 12%, transparent); color: var(--text); }
+.tempo-mode button[aria-checked="true"]::before, .listen-at button[aria-checked="true"]::before { border-color: var(--brass); background: radial-gradient(circle, var(--brass) 40%, transparent 45%); }
+.set-listen { display: flex; align-items: center; gap: .5rem; }
+.tempo-side { min-width: 0; }
+.range-box { display: block; position: relative; min-width: 0; padding: .95rem 0; }
+.range-box input { display: block; width: 100%; margin: 0; accent-color: var(--brass); }
+/* segni del cursore, ognuno sul punto che indica (--at), cliccabili: il consigliato sopra, il brano originale sotto */
+.presets { position: absolute; left: .5rem; right: .5rem; top: 0; bottom: 0; pointer-events: none; }
+.presets button {
+  position: absolute; bottom: -.15rem; left: var(--at, 0%); transform: translateX(-50%); border: 0; background: transparent; padding: 0 .3rem;
+  font-size: .76rem; font-weight: 600; color: var(--muted); white-space: nowrap; border-radius: 6px; font-variant-numeric: tabular-nums; pointer-events: auto;
+}
+.presets button::before { content: ""; position: absolute; left: 50%; top: -.28rem; width: 2px; height: .28rem; margin-left: -1px; background: currentColor; }
+.presets #preset-rec { bottom: auto; top: -.15rem; }
+.presets #preset-rec::before { top: auto; bottom: -.28rem; }
+.presets button:hover { color: var(--text); }
+.presets button[aria-pressed="true"] { color: var(--brass); }
+.settings .tempo-read { flex: 1 1 12rem; margin: 0; font-size: .74rem; line-height: 1.3; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ======================================================================================================
  * Il maestro: nota a margine in alto a sinistra del leggio, sopra le note già suonate (che sfumano)
@@ -997,7 +996,12 @@ body[data-stage="elettronica"] .pianist-line.reached strong, body[data-stage="el
 }
 @media (max-width: 720px) {
   .maestro { position: static; width: auto; margin: 0 0 .4rem; }
-  .tempo-mode { margin: 0 0 .2rem; }
+  /* telefono: una domanda sotto l'altra, le spiegazioni vanno a capo */
+  .set-tempo { grid-template-columns: minmax(0, 1fr); }
+  .set-tempo > * { grid-row: auto; }
+  .tempo-mode button, .listen-at button { white-space: normal; flex-wrap: wrap; column-gap: .5rem; row-gap: 0; }
+  .set-listen { flex-wrap: wrap; }
+  .settings .tempo-read { text-align: left; flex-basis: 100%; }
   .tempo-live { flex-basis: 100%; }
 }
 
@@ -1008,10 +1012,6 @@ body[data-stage="elettronica"] .pianist-line.reached strong, body[data-stage="el
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .5rem; margin: 0 0 .4rem; }
 .toolbar .spacer { flex: 1; }
 .listen-group { display: inline-flex; align-items: center; gap: .35rem; }
-.listen-at { display: inline-flex; gap: .1rem; padding: .12rem; border: 1px solid var(--line); border-radius: 9px; }
-.listen-at button { border: 0; background: transparent; border-radius: 7px; padding: .24rem .5rem; color: var(--muted); font-weight: 600; font-size: .82rem; white-space: nowrap; }
-.listen-at button:hover { color: var(--text); }
-.listen-at button[aria-checked="true"] { background: var(--night); color: var(--text); box-shadow: 0 0 0 1px var(--brass-deep) inset; }
 .toolbar .modes { display: inline-flex; flex-wrap: wrap; gap: .4rem; margin: 0; }
 .toolbar .toggle { padding: .38rem .7rem; font-size: .92rem; }
 .toolbar .toggle svg { width: 17px; height: 17px; }
@@ -1066,7 +1066,6 @@ body[data-stage="popolare"] .stand::after { top: auto; height: 7px; background: 
 @media (min-width: 721px) and (max-height: 880px) {
   .toolbar, .toolbar .modes { gap: .3rem; }
   .toolbar .toggle, .toolbar .ghost { padding: .28rem .5rem; }
-  .listen-at button { padding: .22rem .42rem; }
 }
 
 /* ---------- Riepilogo: campana delle velocità dello studio e curiosità con fonte ---------- */
@@ -1101,7 +1100,6 @@ body[data-stage="popolare"] .stand::after { top: auto; height: 7px; background: 
 }
 .set-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; min-width: 0; }
 .set-label { font-size: .85rem; color: var(--muted); }
-.settings .tempo-mode { margin-right: 0; }
 .settings .modes { margin: 0; flex-wrap: wrap; }
 .settings .mode-note { flex: 1 1 100%; margin: 0; }
 .settings .mode-note:empty { display: none; }
@@ -1122,7 +1120,6 @@ body[data-stage="popolare"] .stand::after { top: auto; height: 7px; background: 
   .toolbar { flex-wrap: nowrap; margin: 0 0 .35rem; gap: .45rem; }
   .toolbar > button, .toolbar > .run-actions { flex-shrink: 0; white-space: nowrap; }
   .toolbar .tempo-now { flex: 0 1 auto; min-width: 0; }
-  .toolbar .tempo-read { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .status { margin: .1rem .2rem .3rem; min-height: 1.5em; }
   /* in gioco main è alto quanto lo schermo: il riquadro prende lo spazio che resta */
   body:not([data-fs]) main:has(> #play:not(.hidden)) { display: flex; flex-direction: column; height: calc(100dvh - var(--site-h, 3.4rem)); min-height: 30rem; padding-bottom: .6rem; }
@@ -1142,13 +1139,19 @@ body[data-stage="popolare"] .stand::after { top: auto; height: 7px; background: 
   .phrases:not(.many) button { min-width: 2.3rem; padding-left: .45rem; padding-right: .45rem; text-align: center; }
   .scope, .phrases { gap: .3rem; }
 }
-@media (min-width: 721px) and (max-width: 1499px) {
-  .toolbar .tempo-label { display: none; }
-}
 @media (min-width: 721px) and (max-height: 880px) {
   main > .head h1 { font-size: 1.45rem; }
   main > .head { margin-bottom: .35rem; }
-  .settings { padding: .3rem .5rem; gap: .3rem .8rem; }
+  .settings { padding: .3rem .5rem; gap: .25rem .7rem; }
+  /* seconda riga del pannello (ascolto, forma, modi) su una riga sola a 1366 */
+  .settings .set-q { font-size: .86rem; }
+  .settings .modes { gap: .3rem; }
+  .settings .modes .toggle { padding: .24rem .42rem; font-size: .8rem; gap: .3rem; }
+  .settings .modes .toggle svg { width: 15px; height: 15px; }
+  .settings .kb-format select { font-size: .8rem; padding: .15rem .25rem; }
+  /* il tempo fisso nella barra resta alto quanto il tempo che ti segue */
+  .tempo-now .stepper input { padding-top: .08rem; padding-bottom: .08rem; }
+  .tempo-now .stepper .step { width: 1.7rem; height: 1.6rem; }
 }
 
 /* ---------- Schermo intero: solo striscia, tastiera o mani grandi e una piccola barra ---------- */
@@ -1171,5 +1174,4 @@ body[data-fs] .toolbar > :not(.fs-title, .run-actions, .tempo-now, #btn-full) { 
 body[data-fs] .fs-title { display: block; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: var(--title); font-style: var(--title-style); font-weight: 600; font-size: 1.15rem; }
 body[data-fs] .toolbar .ghost { padding: .25rem .55rem; font-size: .85rem; }
-body[data-fs] .tempo-label { display: none; }
 body[data-fs] .tempo { padding-top: 0; padding-bottom: 0; }
