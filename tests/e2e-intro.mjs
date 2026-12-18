@@ -78,8 +78,10 @@ console.log('Primo accesso');
   check(await page.evaluate(() => document.activeElement && document.activeElement.id === 'iv-play'), 'il fuoco è sul pulsante Guarda');
   await page.click('#iv-play');
   await waitPhase(page, 'playing');
+  // il tempo segue l'orologio audio: con il disegno software sotto carico l'avvio può tardare, quindi si aspetta
+  // fino a 6 s che avanzi di mezzo secondo invece di misurare una finestra fissa
   const t1 = (await st(page)).time;
-  await page.waitForTimeout(1500);
+  await page.waitForFunction((t) => window.DDIntro.state.time > t + 0.5, t1, { timeout: 6000 }).catch(() => {});
   const t2 = (await st(page)).time;
   check(t2 > t1 + 0.5, `il tempo scorre (${t1} → ${t2})`);
   if (samples) {

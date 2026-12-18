@@ -136,6 +136,11 @@ body:not([data-hands="3d"]) .stage-why { flex: 1; display: grid; place-items: ce
   gap: 1px; padding: 0; line-height: 1; overflow: hidden; }
 .k small { font-size: .72em; opacity: .7; line-height: 1; }
 .k.k-long { font-size: calc(var(--u) * .25); }
+.knob { position: absolute; left: calc(var(--u) * var(--x)); top: calc(var(--u) * var(--y)); width: calc(var(--u) * var(--w) - 4px); height: calc(var(--u) - 4px);
+  display: grid; place-items: center; }
+.knob .dial { width: 86%; aspect-ratio: 1; border-radius: 50%; position: relative; box-shadow: 0 2px 3px -1px #0009, 0 0 0 1px #00000080;
+  background: radial-gradient(circle, var(--cap-top) 0 58%, #0006 60%, transparent 63%), repeating-conic-gradient(#0000 0 6deg, #0008 6deg 12deg), var(--cap-top); }
+.knob .dial::after { content: ''; position: absolute; left: calc(50% - 1px); top: 12%; width: 2px; height: 30%; border-radius: 2px; background: var(--cap-text); opacity: .75; }
 .k-ghost { background: var(--cap); opacity: .6; border-radius: 0 0 6px 6px; }
 /* Invio ISO a L: due file, la parte bassa più stretta (1,25 su 1,5) */
 .k.iso-enter { clip-path: polygon(0 0, 100% 0, 100% 100%, 16.7% 100%, 16.7% 50%, 0 50%); justify-content: flex-start; padding-top: calc(var(--u) * .25); }

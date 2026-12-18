@@ -124,6 +124,12 @@
   }
   const keyName = (id) => (id === ' ' ? 'Spazio' : id === 'shiftL' ? 'Maiusc sinistro' : id === 'shiftR' ? 'Maiusc destro' : id.toUpperCase());
   const chName = (ch) => (ch === ' ' ? 'Spazio' : `«${ch}»`);
+  /** Lettera nuova della tappa del percorso (song.newLetters): evidenziata su striscia e guida. */
+  // (solo se la tappa ha anche lettere già note: in «Passi di casa» sono tutte nuove e il segno non distinguerebbe nulla)
+  const isNewLetter = (ch) => {
+    const g = S.song;
+    return !!(ch && ch !== ' ' && g && g.newLetters && g.letters && g.letters.length > g.newLetters.length && g.newLetters.includes(ch.toLowerCase()));
+  };
   /** Testo della guida: «f»: indice sinistro · «F»: indice sinistro + Maiusc destro con il mignolo destro · tasti morti. */
   function guideText(ch, plan, step = 0) {
     if (!plan) return '';
@@ -135,7 +141,7 @@
     // il Maiusc si preme sempre col mignolo della mano opposta: basta dire quale Maiusc (etichetta corta sotto la lettera)
     if (plan.length === 1) {
       const ps = plan[0];
-      if (ps.length === 1) return `${chName(ch)}: ${FINGER_NAMES[ps[0].finger]}`;
+      if (ps.length === 1) return `${chName(ch)}: ${FINGER_NAMES[ps[0].finger]}${isNewLetter(ch) ? ' · lettera nuova' : ''}`;
       return `${chName(ch)}: ${FINGER_NAMES[ps[0].finger]} + ${keyName(ps[1].id)}`;
     }
     if (step === 0) return `${chName(ch)}: prima ${keyName(plan[0][0].id)} ${withFinger(plan[0][0].finger)} (tasto morto), poi ${one(plan[1])}`;
@@ -224,6 +230,15 @@
       }
       el.appendChild(cap);
       if (k.k === 'f' || k.k === 'j') { const b = document.createElement('i'); b.className = 'bump'; el.appendChild(b); }
+      kb.appendChild(el);
+    }
+    if (geo.knob) {   // manopola del volume (75%): solo disegnata, nessun dito, nessuna nota
+      const n = geo.knob, el = document.createElement('div');
+      el.className = 'knob'; el.dataset.block = 'fn';
+      el.style.gridColumn = `${Math.round(n.x * 4) + 1} / span ${Math.round(n.w * 4)}`;
+      el.style.gridRow = `${Math.round(n.y * 4) + 1} / span ${Math.round(n.h * 4)}`;
+      el.setAttribute('role', 'img'); el.setAttribute('aria-label', n.label); el.title = n.label;
+      el.innerHTML = '<span class="dial"></span>';
       kb.appendChild(el);
     }
     for (const [c, el] of shifted) if (!keyEls[c]) keyEls[c] = el;
@@ -424,6 +439,7 @@
     S.denseRanges = D.denseRanges(r.piece, r.first, r.last);
     S.dense = new Set(S.denseRanges.map((x) => x.start));
     S.denseSaid = new Set();
+    S.newSeen = new Set();
     const box = $('melody');
     box.innerHTML = '';
     const [lo, hi] = pitchRange(r.piece);
@@ -468,6 +484,17 @@
         chEl.innerHTML = '<i class="spk"><i class="spk-bar"></i></i>';
         chEl.setAttribute('aria-label', 'Spazio');
       } else chEl.textContent = n.ch;
+      if (!n.chars && isNewLetter(n.ch)) {
+        // lettera nuova della tappa: anello sulla lettera e, la prima volta, l'etichetta «nuova»
+        col.classList.add('new-letter');
+        if (!S.newSeen.has(n.ch)) {
+          S.newSeen.add(n.ch);
+          const m = document.createElement('i');
+          m.className = 'new-mark';
+          m.textContent = 'nuova';
+          col.appendChild(m);
+        }
+      }
       if (D.isLongNote(n.beats - (n.rest || 0))) col.classList.add('longnote');
       const dur = document.createElement('i');
       dur.className = 'dur';
@@ -1039,7 +1066,7 @@
   function maestroStart() {
     if (!S.maestro) { hideTip(); return; }
     if (S.tip) return;
-    showTip(MA.advise({ moment: 'start', firstEver: firstEver(), last: S.lastTip, turn: S.postureTurn }));
+    showTip(MA.advise({ moment: 'start', firstEver: firstEver(), last: S.lastTip, turn: S.postureTurn, song: S.song, layout: S.layout }));
   }
   /**
    * A fine frase (dati del giro finora) o in un respiro lungo (postura). Un consiglio comparso in questo giro resta
@@ -1505,8 +1532,9 @@
     if (a.kind === 'review') return `Giro mirato sulla «${a.letter}»`;
     if (a.kind === 'faster') return `Rifallo al ${a.pct}%`;
     if (a.kind === 'goal') return `Rifallo: obiettivo ${a.goal}%`;
-    if (a.kind === 'next') { const g = D.songById(a.song); return g ? `Prova «${g.title}»` : 'Rifallo'; }
+    if (a.kind === 'next') { const g = D.songById(a.song); return g ? (a.stage ? `Prossima tappa: «${g.title}»` : `Prova «${g.title}»`) : 'Rifallo'; }
     if (a.kind === 'whole') return 'Suona il brano intero';
+    if (a.kind === 'stage') return `Suona la tappa «${S.song.title}»`;
     return s.only === null ? 'Rifallo' : `Rifai la frase ${s.only + 1}`;
   }
   function finish() {
@@ -1940,6 +1968,7 @@
     if (a.kind === 'faster') { applyTempo({ pct: a.pct }, { focus: false }); newRun({ texts: s.texts, target: s.target, only: s.only }); }
     else if (a.kind === 'next') loadSong(a.song);
     else if (a.kind === 'whole') newRun({ texts: s.texts, target: s.target });
+    else if (a.kind === 'stage') newRun();
     else if (a.kind === 'review') newRun({ texts: D.targetedTexts(a.letter, S.song), target: a.letter, only: s.only });
     else newRun({ texts: s.texts, target: s.target, only: s.only });
   });
@@ -2088,7 +2117,17 @@
     const notes = g.phrases.reduce((a, p) => a + p.notes.length, 0);
     const who = document.createElement('span');
     who.textContent = g.composer + (notes > 120 ? ` · ${notes} note` : '');
-    meta.append(genreSign(g), who, measures(g));
+    meta.append(genreSign(g), who);
+    const st = D.stageOf(g.id);
+    if (st) {
+      const tag = document.createElement('span');
+      tag.className = 'stage-tag' + (st.newLetters ? ' has-new' : '');
+      tag.id = 'stage-tag';
+      tag.textContent = `Tappa ${st.n} · ${D.stageLetters(st)}`;
+      tag.title = `Tappa ${st.n} di ${D.pathStages().length} del percorso`;
+      meta.prepend(tag);
+    }
+    meta.append(measures(g));
     meta.title = `Allena: ${g.focus}`;
     markPresets();
     for (const b of $('cat-groups').querySelectorAll('[data-song]')) {
@@ -2097,7 +2136,8 @@
   }
   const CAT = { genre: null };
   const GROUP_NOTE = {
-    inizio: 'Livelli 1 e 2: fila di casa e prime salite, tempo calmo. Si comincia da qui.',
+    percorso: 'Si comincia da qui: due lettere nuove alla volta, poi una canzone di ripasso. Tutto resta aperto; «consigliato» segna la tappa da cui continuare.',
+    inizio: 'Altri brani facili, a tempo calmo.',
     note: 'Melodie da riconoscere, con tutte le lettere minuscole e i primi passaggi veloci.',
     sfide: 'Brani lunghi o veloci, maiuscole, punteggiatura e cifre: tutta la tastiera.',
   };
@@ -2110,6 +2150,24 @@
     b.dataset.stage = D.genreOf(g).stage;
     b.innerHTML = '<span class="s-top"><b class="s-title"></b></span><span class="s-who"></span><span class="s-meas"></span><span class="s-start"></span><span class="s-avail"></span><span class="s-progress"></span><span class="s-pianist"></span>';
     b.querySelector('.s-top').prepend(genreSign(g, { label: false }));
+    const st = D.stageOf(g.id);
+    if (st) {
+      // tappa del percorso: numero, lettere nuove (o ripasso) e stato dai progressi salvati
+      b.dataset.stageN = String(st.n);
+      const line = document.createElement('span');
+      line.className = 's-stage';
+      line.innerHTML = '<span class="s-n"></span><span class="s-new"></span>';
+      const stat = document.createElement('span');
+      stat.className = 's-status';
+      b.querySelector('.s-top').appendChild(stat);
+      line.querySelector('.s-n').textContent = `Tappa ${st.n}`;
+      const nw = line.querySelector('.s-new');
+      if (st.newLetters) {
+        nw.append(document.createTextNode('nuove: '));
+        for (const c of st.newLetters) { const k = document.createElement('kbd'); k.textContent = c; nw.appendChild(k); }
+      } else nw.textContent = 'canzone di ripasso';
+      b.querySelector('.s-top').after(line);
+    }
     b.querySelector('.s-title').textContent = g.title;
     const notes = g.phrases.reduce((a, p) => a + p.notes.length, 0);
     b.querySelector('.s-who').textContent = `${g.composer} · ${D.genreOf(g).label.toLowerCase()}${g.variant === 'completa' ? ` · completo, ${notes} note` : ''}`;
@@ -2179,6 +2237,7 @@
   });
   /** Brani che non si possono suonare sulla tastiera scelta: restano in elenco, spenti, con il perché. */
   function markSongs() {
+    renderPathStatus();
     for (const b of $('cat-groups').querySelectorAll('[data-song]')) {
       const g = D.songById(b.dataset.song);
       const why = D.availabilityText(g, S.layout);
@@ -2186,7 +2245,9 @@
       b.classList.toggle('off', !!why);
       if (why) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
       const w = Math.round(D.wpmAt(g, g.bpm));
-      b.setAttribute('aria-label', `${g.title}, ${D.genreOf(g).label.toLowerCase()}. Tasti: livello ${g.level} di ${D.maxLevel()}. Velocità: ${w} parole al minuto al tempo del brano, si parte dal ${D.recommendedPct(g)}%. Allena: ${g.focus}${store.pianistOf(g.id) && store.pianistOf(g.id).done ? '. Completato da pianista' : ''}${why ? '. Non disponibile: ' + why : ''}`);
+      const st = D.stageOf(g.id);
+      const stage = st ? `Tappa ${st.n} del percorso, ${st.newLetters ? 'lettere nuove ' + st.newLetters.split('').join(' ') : 'canzone di ripasso'}${b.dataset.path ? ', ' + b.dataset.path : ''}. ` : '';
+      b.setAttribute('aria-label', `${stage}${g.title}, ${D.genreOf(g).label.toLowerCase()}. Tasti: livello ${g.level} di ${D.maxLevel()}. Velocità: ${w} parole al minuto al tempo del brano, si parte dal ${D.recommendedPct(g)}%. Allena: ${g.focus}${store.pianistOf(g.id) && store.pianistOf(g.id).done ? '. Completato da pianista' : ''}${why ? '. Non disponibile: ' + why : ''}`);
     }
   }
   function progressText(id) {
@@ -2199,7 +2260,20 @@
     if (e.last) parts.push(`ultima prova ${fmtDay(e.last)}`);
     return parts.join(' · ');
   }
+  /** Stato delle tappe del percorso (fatto / consigliato / da fare): solo un consiglio, nessun blocco. */
+  function renderPathStatus() {
+    const by = Object.fromEntries(D.pathStatus(store.data.stages).map((x) => [x.id, x]));
+    for (const b of $('cat-groups').querySelectorAll('[data-stage-n]')) {
+      const x = by[b.dataset.song];
+      const el = b.querySelector('.s-status');
+      if (!x || !el) continue;
+      el.dataset.status = x.status;
+      el.textContent = x.status === 'fatto' ? 'fatto' : x.status === 'consigliato' ? 'consigliato' : 'da fare';
+      b.dataset.path = x.status;
+    }
+  }
   function renderProgressCards() {
+    markSongs();
     for (const b of $('cat-groups').querySelectorAll('[data-song]')) {
       const pr = b.querySelector('.s-progress');
       const e = store.song(b.dataset.song);
@@ -2294,7 +2368,8 @@
     const byWho = new Map();
     for (const g of pd) { const k = g.composer; if (!byWho.has(k)) byWho.set(k, []); const t = g.title.replace(/\s*\((completo|completa|prima parte|canone|finale)\)$/i, ''); if (!byWho.get(k).includes(t)) byWho.get(k).push(t); }
     const list = [...byWho].map(([who, ts]) => `${ts.map((t) => `«${t}»`).join(', ')} (${who})`).join('; ');
-    const own = [...new Set(orig.map((g) => `«${g.title}»`))].join(', ');
+    const studies = orig.filter((g) => D.stageOf(g.id) && g.newLetters && g.id !== 'passi');
+    const own = [...new Set(orig.filter((g) => !studies.includes(g)).map((g) => `«${g.title}»`))].join(', ') + (studies.length ? ` e gli studi del percorso (${studies.length})` : '');
     $('credits-songs').textContent = `Melodie di pubblico dominio, arrangiate per una nota a tasto: ${list}. Brani originali di Dieci dita: ${own}.`;
   }
   // ---------- Guida iniziale: tre schede, saltabile, riapribile ----------

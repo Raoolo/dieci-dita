@@ -505,7 +505,12 @@
   ];
   // Il catalogo resta in ordine di livello: i brani aggiunti vanno dopo quelli esistenti dello stesso livello.
   SONGS.push(...ADDED);
+  // Percorso a tappe (js/suona/percorso.js, caricato prima): studi e canzoni di ripasso nuove, poi le annotazioni
+  // newLetters/letters sui brani del percorso (anche Passi di casa, Fra Martino e Brilla brilla).
+  const P = (root.DDSuona && root.DDSuona.PERCORSO) || (typeof require === 'function' ? require('./percorso.js') : null);
+  if (P) SONGS.push(...P.STUDIES, ...P.PATH_SONGS);
   SONGS.sort((a, b) => a.level - b.level);
+  if (P) P.annotate(SONGS);
 
   if (typeof module !== 'undefined' && module.exports) module.exports = { SONGS, lyricSpans };
   root.DDSuona = Object.assign(root.DDSuona || {}, { SONGS, lyricSpans });

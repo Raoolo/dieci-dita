@@ -160,6 +160,29 @@
   }
 
   /**
+   * Tappa del percorso con lettere nuove (song.newLetters): dove sta ogni lettera e quale dito la suona, con il
+   * ritorno a casa. Es. ««r» con l'indice sinistro, in alto: allunga il dito e torna su F.»
+   */
+  function newLetters(song, layout = 'it') {
+    const nl = song && typeof song.newLetters === 'string' ? song.newLetters : '';
+    if (!nl) return null;
+    const parts = [];
+    for (const c of nl) {
+      const k = keyInfo(c, layout);
+      if (!k) continue;
+      const f = FINGER(k.finger);
+      const con = /^[aeiou]/.test(f) ? `con l'${f}` : `con il ${f}`;
+      const home = HOME_KEY[k.finger];
+      if (home && home.toLowerCase() === k.key.toLowerCase()) { parts.push(`${name(c)} ${con}: è il suo tasto di casa.`); continue; }
+      const where = k.row === 1 ? 'in alto' : k.row === 3 ? 'in basso' : k.row === 0 ? 'sulla fila delle cifre' : 'di lato';
+      parts.push(`${name(c)} ${con}, ${where}: allunga il dito e torna${home ? ` su ${home}` : ' a casa'}.`);
+    }
+    if (!parts.length) return null;
+    return { id: `new-${song.id}`, priority: 0, title: parts.length > 1 ? 'Lettere nuove' : 'Lettera nuova', text: parts.join(' '),
+      why: `lettere nuove di questa tappa: ${nl.split('').join(' ')}` };
+  }
+
+  /**
    * Il consiglio da mostrare adesso, o null. ctx:
    *   moment: 'start' (prima di cominciare), 'breath' (respiro lungo), 'phrase' (fine di una frase), 'end' (fine giro);
    *   run: riepilogo del giro (anche parziale); history: giri precedenti; song, layout;
@@ -167,13 +190,18 @@
    */
   function advise(ctx = {}) {
     const { moment = 'end', last = null, firstEver = false, turn = 0 } = ctx;
-    if (moment === 'start') return firstEver ? posture(last, turn) : null;
+    // all'inizio: la postura la prima volta in assoluto, poi le lettere nuove della tappa (una volta, mai di fila)
+    if (moment === 'start') {
+      if (firstEver) return posture(last, turn);
+      const nl = newLetters(ctx.song, ctx.layout);
+      return nl && nl.id !== last ? nl : null;
+    }
     if (moment === 'breath') return posture(last, turn);
     const list = candidates(ctx).filter((c) => c.id !== last);
     return list[0] || null;
   }
 
-  const api = { advise, candidates, posture, TIPS, POSTURE, THRESHOLDS: T };
+  const api = { advise, candidates, posture, newLetters, TIPS, POSTURE, THRESHOLDS: T };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DDSuona = Object.assign(root.DDSuona || {}, { maestro: api });
 })(typeof globalThis !== 'undefined' ? globalThis : this);

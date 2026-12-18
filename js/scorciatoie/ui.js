@@ -260,6 +260,14 @@
       el.innerHTML = small ? `<small>${small}</small><span>${text}</span>` : `<span>${text}</span>`;
       kb.appendChild(el);
     }
+    if (g.knob) {   // manopola del volume (75%): solo disegnata, non si clicca
+      const el = document.createElement('div');
+      el.className = 'knob';
+      el.style.setProperty('--x', g.knob.x); el.style.setProperty('--y', g.knob.y); el.style.setProperty('--w', g.knob.w);
+      el.setAttribute('role', 'img'); el.setAttribute('aria-label', g.knob.label); el.title = g.knob.label;
+      el.innerHTML = '<span class="dial"></span>';
+      kb.appendChild(el);
+    }
     kb.style.setProperty('--kw', g.width);
     kb.style.setProperty('--kh', g.height);
     kb.dataset.format = `${g.size}-${g.std}`;

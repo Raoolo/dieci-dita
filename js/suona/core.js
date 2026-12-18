@@ -110,7 +110,11 @@
         return t;
       });
     }
-    const vocab = [...new Set([...WORDS, ...MORE_WORDS])];
+    // tappa del percorso: solo parole fatte di lettere già introdotte (più quelle dello studio stesso)
+    const allowed = typeof song.letters === 'string' && song.letters ? new Set(song.letters) : null;
+    const fits = (w) => !allowed || Array.from(w).every((c) => allowed.has(c));
+    const own = allowed ? song.phrases.flatMap((p) => p.text.split(' ')) : [];
+    const vocab = [...new Set([...WORDS, ...MORE_WORDS, ...own])].filter(fits);
     const cache = new Map();          // brani lunghi: stessa lunghezza, stesso calcolo (le parole usate cambiano poco)
     return song.phrases.map((p) => {
       const n = p.notes.length;
@@ -179,7 +183,7 @@
   /** Livello più alto del catalogo (almeno 5): «livello 3 di 7». */
   function maxLevel() { return Math.max(5, ...catalog().map((g) => g.level || 1)); }
   function songById(id) { return catalog().find((s) => s.id === id) || null; }
-  /** Brano della prima visita: il più facile, sulla fila di casa e lento. */
+  /** Brano della prima visita: la prima tappa del percorso, sulla fila di casa e lenta. */
   const DEFAULT_SONG = 'passi';
   const defaultSong = () => songById(DEFAULT_SONG) || catalog()[0];
   /** Generi del catalogo, nell'ordine dei filtri; `stage` = palco grafico del genere. */
@@ -195,20 +199,65 @@
    * lunghi e veloci), «Melodie note» il resto. Dentro ogni gruppo: livello, poi velocità al tempo del brano.
    */
   const GROUPS = [
+    { id: 'percorso', label: 'Percorso' },
     { id: 'inizio', label: 'Per cominciare' },
     { id: 'note', label: 'Melodie note' },
     { id: 'sfide', label: 'Sfide' },
   ];
-  const groupOf = (song) => (song.level <= 2 ? 'inizio' : song.level >= 5 ? 'sfide' : 'note');
-  /** Brani di un gruppo (e di un genere, se dato), nell'ordine del percorso. */
+  const groupOf = (song) => (stageOf(song.id) ? 'percorso' : song.level <= 2 ? 'inizio' : song.level >= 5 ? 'sfide' : 'note');
+  /** Brani di un gruppo (e di un genere, se dato), nell'ordine del percorso. Le tappe del percorso stanno solo lì. */
   function catalogGroup(group, genre = null) {
     const cat = catalog();
+    if (group === 'percorso') return pathStages().map((st) => st.song).filter((g) => !genre || g.style === genre);
     return cat.filter((g) => groupOf(g) === group && (!genre || g.style === genre))
       .map((g) => ({ g, w: wpmAt(g, g.bpm) }))
       .sort((a, b) => a.g.level - b.g.level || a.w - b.w || cat.indexOf(a.g) - cat.indexOf(b.g))
       .map((x) => x.g);
   }
   const meterOf = (song) => ({ beatsPerBar: song.beatsPerBar || 4, pickup: song.pickup || 0 });
+
+  // ---------- Percorso a tappe (dati in js/suona/percorso.js) ----------
+  function percorso() {
+    if (root.DDSuona && root.DDSuona.PERCORSO) return root.DDSuona.PERCORSO;
+    if (typeof require === 'function') { try { return require('./percorso.js'); } catch (e) { /* percorso assente */ } }
+    return null;
+  }
+  /** La tappa di un brano ({ id, n, group, groupLabel, newLetters, letters, review }) o null. */
+  function stageOf(id) { const P = percorso(); return P ? P.stageOf(id) : null; }
+  /** Tappe con il loro brano, nell'ordine (le tappe senza brano nel catalogo si saltano). */
+  function pathStages() {
+    const P = percorso();
+    if (!P) return [];
+    return P.PATH.map((st) => ({ ...st, song: songById(st.id) })).filter((st) => st.song);
+  }
+  /**
+   * Tappa fatta: voce della mappa `stages` di ProgressStore, scritta solo da un giro che supera la tappa (stagePassed).
+   * Mai dedotta dai record musicali del brano: quelli contano anche i giri mirati, che non usano le lettere nuove.
+   */
+  const stageDone = (e) => !!e;
+  /**
+   * Stato del percorso dalle tappe superate (mappa id -> { last } di ProgressStore.data.stages): [{ ...tappa, song, status, entry }],
+   * status 'fatto' | 'consigliato' (la prima tappa non fatta) | 'da fare'. Tutto resta aperto: è solo un consiglio.
+   */
+  function pathStatus(songs = {}) {
+    let rec = false;
+    return pathStages().map((st) => {
+      const e = songs[st.id] || null;
+      const done = stageDone(e);
+      const status = done ? 'fatto' : !rec ? 'consigliato' : 'da fare';
+      if (!done && !rec) rec = true;
+      return { ...st, status, entry: e };
+    });
+  }
+  /** La tappa dopo quella del brano (null se è l'ultima o il brano non è nel percorso). */
+  function nextStage(id, layoutId = null) {
+    const list = pathStages();
+    const i = list.findIndex((st) => st.id === id);
+    if (i < 0) return null;
+    return list.slice(i + 1).find((st) => !layoutId || availability(st.song, layoutId).ok) || null;
+  }
+  /** «nuove: r o» / «ripasso» per una tappa. */
+  const stageLetters = (st) => (st && st.newLetters ? `nuove: ${st.newLetters.split('').join(' ')}` : 'ripasso');
 
   // ---------- Testo della canzone ----------
   /**
@@ -913,6 +962,27 @@
   const RHYTHM_MAX = 300;
   const rhythmMeasurable = (r) => !!r && r.bpm <= RHYTHM_MAX;
 
+  /**
+   * Regolarità del giro nella modalità del tempo attiva: «Segue te» = quella del tempo seguito (attese comprese), tempo
+   * fisso = quella del ritmo misurato. null = non misurata (o ritmo fuori scala). Stessa misura per verdetto, consiglio,
+   * record di tempo e tappa fatta.
+   */
+  function runSteady(s) {
+    const f = s.follow;
+    if (f) return f.measured && typeof f.steady === 'number' && Number.isFinite(f.steady) ? f.steady : null;
+    return rhythmMeasurable(s.rhythm) ? s.rhythm.steady : null;
+  }
+  /** Giro con la striscia spostata (salti indietro o in avanti). */
+  const jumpedRun = (s) => !!(s && s.jumps && (s.jumps.back || s.jumps.skipped));
+  /** Giro intero del testo della tappa: niente frase sola, giro mirato, testo della canzone o salti. */
+  const wholeStageRun = (s) => !!stageOf(s.song) && (s.only === null || s.only === undefined) && !s.target && s.mode !== 'testo' && !jumpedRun(s);
+  /** Tappa superata: giro intero del suo testo, intonazione ≥95% e ritmo misurato e regolare (≥75%). */
+  function stagePassed(s) {
+    if (!s || !wholeStageRun(s) || !(s.accuracy >= 95)) return false;
+    const st = runSteady(s);
+    return st !== null && st >= 75;
+  }
+
   function nextSong(song, layoutId = null) {
     const list = catalog().filter((x) => !layoutId || availability(x, layoutId).ok);
     return list.filter((x) => x.id !== song.id && x.level >= song.level).sort((a, b) => a.level - b.level || list.indexOf(a) - list.indexOf(b))
@@ -947,6 +1017,13 @@
       return { kind: 'again', text: `Prima la precisione: rifallo con calma. Ti ha fatto stonare soprattutto ${w}; guarda i tasti accesi, anche Maiusc.` };
     }
     const phrase = s.only !== null && s.only !== undefined;
+    // tappa del percorso: un giro mirato pulito riporta al testo intero della tappa (solo quello la supera)
+    if (s.target && !phrase && stageOf(song.id)) {
+      return { kind: 'stage', stage: true, text: `Giro mirato pulito. Ora suona «${song.title}» per intero: la tappa vale fatta solo con il suo testo.` };
+    }
+    // giro intero della tappa (non mirato, non col testo): le stesse regole della tappa fatta
+    const path = !phrase && !s.target && s.mode !== 'testo' ? pathAdvice(s, { song, layout }) : null;
+    if (path) return path;
     const next = phrase ? null : nextSong(song, layout);
     if (s.follow) return followAdvice(s, { song, phrase, next });
     // ritmo ignoto o fuori scala: si va avanti per precisione, senza dire nulla sul tempo
@@ -968,6 +1045,31 @@
     }
     if (next) return { kind: 'next', song: next.id, text: `Pulito e al tempo del brano. Prova «${next.title}» (livello ${next.level} di ${maxLevel()}).` };
     return { kind: 'again', text: 'Pulito e al tempo del brano: hai finito il percorso. Rifallo quando vuoi, o prova un brano a scelta.' };
+  }
+
+  /**
+   * Percorso: «Prossima tappa» solo se il giro supera la tappa (stagePassed: le stesse regole che la segnano fatta), a
+   * qualunque tempo; altrimenti si ripete la tappa, nominando quella dopo (mai un blocco). null = brano fuori percorso
+   * o ultima tappa.
+   */
+  function pathAdvice(s, { song, layout = null }) {
+    if (!stageOf(song.id)) return null;
+    const nx = nextStage(song.id, layout);
+    if (!nx) return null;
+    const steady = runSteady(s);
+    const ok = s.errors ? 'Precisione dal 95% in su' : 'Note tutte giuste';
+    const then = `poi passa a «${nx.song.title}».`;
+    if (jumpedRun(s)) {
+      return { kind: 'again', stage: true, text: `${ok}, ma hai spostato la striscia: ripeti «${song.title}» dall'inizio alla fine, ${then}` };
+    }
+    if (steady === null) {
+      const why = s.follow || !s.rhythm ? 'il ritmo non si è potuto misurare (poche note di seguito)' : 'il ritmo è troppo veloce per misurarlo';
+      return { kind: 'again', stage: true, text: `${ok}, ma ${why}: ripeti «${song.title}» senza fermarti, premendo quando il cerchio si chiude, ${then}` };
+    }
+    if (!stagePassed({ ...s, song: song.id })) {
+      return { kind: 'again', stage: true, text: `${ok}, ma il ritmo è ancora irregolare (regolarità ${steady}%): ripeti «${song.title}» dando a ogni nota la sua durata, ${then}` };
+    }
+    return { kind: 'next', song: nx.id, stage: true, text: `${ok} e ritmo regolare (${steady}%). Prossima tappa: «${nx.song.title}» (${stageLetters(nx)}).` };
   }
 
   /**
@@ -1020,9 +1122,16 @@
       const r = s.rhythm;
       // stessi limiti del consiglio: dal 90% al 115% del tempo scelto
       // con «Segue te» il tempo è il tuo: conta solo la regolarità
-      const steady = rhythmMeasurable(r) && r.steady >= 75 && (s.follow || !bpm || (r.bpm >= bpm * 0.9 && r.bpm <= bpm * 1.15));
-      if (!s.errors) return steady ? `Pulito e a tempo: ${notes} note, nessuna stonatura.` : `Tutte le ${notes} note giuste, nessuna stonatura.`;
-      return `${steady ? 'Pulito e a tempo' : 'Pulito'}: ${plural(s.errors, 'stonatura', 'stonature')} su ${notes} note.`;
+      // regolarità della modalità attiva (con «Segue te» quella del tempo seguito, come consiglio e record)
+      const st = runSteady(s);
+      const steady = st !== null && st >= 75 && (s.follow || !bpm || (r.bpm >= bpm * 0.9 && r.bpm <= bpm * 1.15));
+      // «a tempo» solo vicino al tempo vero del brano (≥95%): più lento è «regolare» (Segue te: tempo raggiunto;
+      // tempo fisso: ritmo misurato). Senza brano si giudica solo sul tempo scelto, come prima.
+      const reached = !song || !song.bpm ? null : s.follow ? (s.follow.measured ? s.follow.reachedPct : null)
+        : rhythmMeasurable(r) ? (100 * r.bpm) / song.bpm : null;
+      const head = !steady ? null : reached === null || reached >= 95 ? 'Pulito e a tempo' : 'Pulito e regolare';
+      if (!s.errors) return head ? `${head}: ${notes} note, nessuna stonatura.` : `Tutte le ${notes} note giuste, nessuna stonatura.`;
+      return `${head || 'Pulito'}: ${plural(s.errors, 'stonatura', 'stonature')} su ${notes} note.`;
     }
     const n = missingFor95(s);
     const head = `Intonazione ${fmtPct(s.accuracy)}`;
@@ -1048,7 +1157,6 @@
   const scopeKey = (s) => `${s.song || 'ode'}${s.mode ? '~' + s.mode : ''}/${s.only === null || s.only === undefined ? 'brano' : `frase-${s.only + 1}`}`;
   /** Chiave dei record: il testo della canzone ha record suoi (più lettere che note, non si confronta con le parole). */
   const recordKey = (s) => (s.mode === 'testo' ? `${s.song}~testo` : s.song);
-  const jumpedRun = (s) => !!(s && s.jumps && (s.jumps.back || s.jumps.skipped));
   /** Ultimo giro confrontabile: stesso ambito e nessuno dei due con la striscia spostata (sarebbero giri diversi). */
   function previousOfScope(history, s) {
     if (jumpedRun(s)) return null;
@@ -1191,7 +1299,7 @@
     // pianistSongs: traguardo della modalità pianista per brano, separato dai record del giro
     // settings: pannello delle impostazioni aperto (chiuso di default, così spartito e tastiera stanno nello schermo)
     const out = { v: 2, tempos: {}, lastSong: null, layout: null, guide: false, scroll: true, pianist: false, lyrics: false, hands: cleanHands(null), songs: {},
-      tempoMode: 'segui', maestro: true, listenAt: 'brano', pianistSongs: {}, settings: false };
+      tempoMode: 'segui', maestro: true, listenAt: 'brano', pianistSongs: {}, settings: false, stages: {} };
     if (!d || typeof d !== 'object' || Array.isArray(d) || (d.v !== 1 && d.v !== 2)) return out;
     out.lastSong = typeof d.lastSong === 'string' && d.lastSong ? d.lastSong : null;
     if (d.tempos && typeof d.tempos === 'object' && !Array.isArray(d.tempos)) {
@@ -1222,6 +1330,12 @@
     out.settings = d.settings === true;
     if (d.pianistSongs && typeof d.pianistSongs === 'object' && !Array.isArray(d.pianistSongs)) {
       for (const [id, e] of Object.entries(d.pianistSongs)) { const c = cleanPianist(e); if (id && c) out.pianistSongs[id] = c; }
+    }
+    // stages: tappe del percorso superate (id -> { last }), solo id di tappe vere
+    if (d.stages && typeof d.stages === 'object' && !Array.isArray(d.stages)) {
+      for (const [id, e] of Object.entries(d.stages)) {
+        if (id && stageOf(id) && e && typeof e === 'object' && !Array.isArray(e)) out.stages[id] = { last: validDay(e.last) ? e.last : null };
+      }
     }
     if (d.songs && typeof d.songs === 'object' && !Array.isArray(d.songs)) {
       for (const [id, e] of Object.entries(d.songs)) { const c = cleanEntry(e); if (id && c.runs) out.songs[id] = c; }
@@ -1368,14 +1482,17 @@
         // tempo da record: con «Segue te» quello raggiunto (misurato e regolare: attese comprese), a tempo fisso il
         // ritmo misurato e regolare; sempre e solo con intonazione ≥95%
         const r = s.rhythm;
-        const t = s.follow ? (s.follow.measured && s.follow.steady !== null && s.follow.steady >= 75 ? s.follow.reachedBpm : null)
-          : rhythmMeasurable(r) && r.steady >= 75 ? r.bpm : null;
+        const st = runSteady(s);
+        const t = st === null || st < 75 ? null : s.follow ? s.follow.reachedBpm : r.bpm;
         if (t !== null && t <= RHYTHM_MAX && s.accuracy >= 95 && (e.bestTempo === null || t > e.bestTempo)) {
           records.tempo = prev.bestTempo !== null;
           e.bestTempo = t;
         }
         d.songs[key] = e;
-        return { prev, entry: { ...e }, first: prev.runs === 0, records };
+        // tappa del percorso: a parte dal record (che conta anche i giri mirati), solo col giro intero del suo testo
+        const stage = stagePassed(s);
+        if (stage) d.stages[s.song] = { last: validDay(day) ? day : null };
+        return { prev, entry: { ...e }, first: prev.runs === 0, records, stage };
       });
       if (out) out.saved = this.saved;     // l'esito del salvataggio accompagna il giro
       return out;
@@ -1430,6 +1547,7 @@
     LAYOUT_IDS, LAYOUT_NAMES, maxLevel, strokesFor, fingerFor, availability, availabilityText, reviewLetterOf, nextSong,
     MIN_NOTES_PER_SEC, minBpm, minPct, recommendedPct, wpmAt, restOf, soundBeats, scheduleFrom, missingFor95, verdict, jumpText,
     DEFAULT_SONG, defaultSong, GENRES, genreOf, GROUPS, groupOf, catalogGroup,
+    stageOf, pathStages, pathStatus, stageDone, nextStage, stageLetters, pathAdvice, stagePassed, runSteady,
     FOLLOW, TempoFollow, followAdvice, PIANIST_GOAL, pianistPct, pianistTally, TEMPO_MODES, LISTEN_AT,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

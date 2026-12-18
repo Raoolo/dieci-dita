@@ -335,11 +335,12 @@ test('Per Elisa: il levare vale solo all\'inizio del brano, le frasi 2 e 3 parto
 });
 
 test('consiglio: senza ritmo misurabile niente frasi sul tempo; più veloce del tempo scelto non è «a tempo»', () => {
-  const passi = S.songById('passi'), ode = S.songById('ode');
+  // brano fuori dal percorso (le tappe del percorso hanno un consiglio a parte: la tappa dopo)
+  const sl = S.songById('santa-lucia'), ode = S.songById('ode');
   const clean = { accuracy: 100, worst: null, errors: 0 };
   for (const rhythm of [null, { bpm: 400, steady: 100, intervals: 6 }]) {
     for (const only of [0, null]) {
-      const a = S.advice({ ...clean, rhythm, only }, { bpm: 60, song: passi });
+      const a = S.advice({ ...clean, rhythm, only }, { bpm: 90, song: sl });
       assert.ok(!/a tempo|regolarit|battiti al minuto/.test(a.text), a.text);
       assert.notEqual(a.kind, 'faster');
       assert.match(a.text, rhythm ? /troppo veloce/ : /non si è potuto misurare/);
@@ -354,16 +355,31 @@ test('consiglio: senza ritmo misurabile niente frasi sul tempo; più veloce del 
 });
 
 test('lettere del ripasso: quelle del brano più quelle del giro fatto (anche le parole di un ripasso)', () => {
-  const passi = S.songById('passi');
-  const texts = S.targetedTexts('k', passi);
-  const letters = S.reviewLetters(passi, texts);
-  for (const ch of S.lettersOf(passi)) assert.ok(letters.includes(ch));
+  const sl = S.songById('santa-lucia');
+  const texts = S.targetedTexts('d', sl);
+  const letters = S.reviewLetters(sl, texts);
+  for (const ch of S.lettersOf(sl)) assert.ok(letters.includes(ch));
   for (const ch of texts.join('').replace(/ /g, '')) assert.ok(letters.includes(ch), ch);
   // secondo ripasso su una lettera arrivata dal primo
-  const extra = letters.find((c) => !S.lettersOf(passi).includes(c));
-  assert.ok(extra, 'il ripasso della K porta lettere nuove');
-  const t2 = S.targetedTexts(extra, passi);
+  const extra = letters.find((c) => !S.lettersOf(sl).includes(c));
+  assert.ok(extra, 'il ripasso della D porta lettere nuove');
+  const t2 = S.targetedTexts(extra, sl);
   assert.ok(t2.join('').includes(extra));
+});
+
+test('percorso: il giro mirato di una tappa usa solo le lettere già introdotte', () => {
+  for (const st of S.pathStages()) {
+    const allowed = new Set(st.letters + ' ');
+    for (const ch of S.lettersOf(st.song)) {
+      const texts = S.targetedTexts(ch, st.song);
+      assert.equal(texts.length, st.song.phrases.length, st.id);
+      texts.forEach((t, k) => {
+        assert.equal(t.length, st.song.phrases[k].notes.length, `${st.id} «${ch}»: «${t}»`);
+        for (const c of t) assert.ok(allowed.has(c), `${st.id}, ripasso della «${ch}»: «${t}» usa «${c}»`);
+      });
+      assert.ok(texts.join('').includes(ch), `${st.id}: ripasso della «${ch}» senza la lettera`);
+    }
+  }
 });
 
 // ---------- Progressi salvati nel browser (solo aggregati, chiave separata) ----------
@@ -395,7 +411,7 @@ test('progressi: chiave dieciDita.suona.v2, giri completi per brano, migliori ri
   assert.equal(p.song('passi').runs, 6);
   p.setTempo('passi', 75); p.setLastSong('brilla');
   const saved = JSON.parse(st.getItem(S.STORE_KEY));
-  assert.deepEqual(Object.keys(saved).sort(), ['guide', 'hands', 'lastSong', 'layout', 'listenAt', 'lyrics', 'maestro', 'pianist', 'pianistSongs', 'scroll', 'settings', 'songs', 'tempoMode', 'tempos', 'v']);
+  assert.deepEqual(Object.keys(saved).sort(), ['guide', 'hands', 'lastSong', 'layout', 'listenAt', 'lyrics', 'maestro', 'pianist', 'pianistSongs', 'scroll', 'settings', 'songs', 'stages', 'tempoMode', 'tempos', 'v']);
   assert.deepEqual([saved.tempos.passi, saved.lastSong], [75, 'brilla']);
   // un'altra pagina rilegge gli stessi dati
   const again = new S.ProgressStore(st);
@@ -756,7 +772,9 @@ test('primo brano e percorso del catalogo: Passi di casa, poi gruppi per livello
   const all = S.GROUPS.flatMap((g) => S.catalogGroup(g.id));
   assert.equal(all.length, S.catalog().length, 'ogni brano in un gruppo solo');
   assert.equal(new Set(all.map((g) => g.id)).size, all.length);
-  assert.equal(S.catalogGroup('inizio')[0].id, 'passi', 'il percorso comincia da Passi di casa');
+  assert.equal(S.GROUPS[0].id, 'percorso', 'il percorso sta in cima');
+  assert.equal(S.catalogGroup('percorso')[0].id, 'passi', 'il percorso comincia da Passi di casa');
+  assert.deepEqual(S.catalogGroup('percorso').map((g) => g.id), S.pathStages().map((st) => st.id), 'tappe in ordine');
   for (const g of S.catalogGroup('inizio')) assert.ok(g.level <= 2);
   for (const g of S.catalogGroup('sfide')) assert.ok(g.level >= 5);
   for (const gr of S.GROUPS) {
@@ -1296,7 +1314,7 @@ test('stonature: il riepilogo dice cosa si è scritto al posto di cosa e dove (p
 
 test('proposta con Segue te: prima la precisione, poi «sei arrivato al N%: prossimo obiettivo», mai blocchi', () => {
   const ode = songOf('ode'), passi = songOf('passi');
-  const follow = (reachedPct, measured = true) => ({ startPct: 50, reachedPct, reachedBpm: Math.round(ode.bpm * reachedPct / 100), peakPct: reachedPct, measured, intervals: 20 });
+  const follow = (reachedPct, measured = true) => ({ startPct: 50, reachedPct, steady: measured ? 90 : null, reachedBpm: Math.round(ode.bpm * reachedPct / 100), peakPct: reachedPct, measured, intervals: 20 });
   const base = { only: null, accuracy: 98, errors: 1, keyErrors: { r: 1 }, worst: { ch: 'r', n: 1 }, rhythm: { bpm: 100, steady: 50, intervals: 30 }, jumps: { back: 0, skipped: 0 } };
   const low = S.advice({ ...base, accuracy: 90, keyErrors: { r: 5 }, follow: follow(80) }, { bpm: 128, song: ode });
   assert.equal(low.kind, 'review', 'sotto il 95% il ripasso, anche se sei arrivato veloce');
@@ -1309,7 +1327,13 @@ test('proposta con Segue te: prima la precisione, poi «sei arrivato al N%: pros
   assert.equal(S.advice({ ...base, only: 1, follow: follow(70) }, { bpm: 112, song: ode }).kind, 'whole');
   assert.match(S.advice({ ...base, follow: follow(70, false) }, { bpm: 112, song: ode }).text, /non si è potuto misurare/);
   // la regolarità bassa non blocca: con Segue te il passo dopo è il tempo raggiunto
-  assert.equal(S.verdict({ ...base, notes: 62, rhythm: { bpm: 100, steady: 90, intervals: 30 }, follow: follow(63) }, { song: ode, bpm: 60 }), 'Pulito e a tempo: 1 stonatura su 62 note.');
+  // «a tempo» solo dal 95% del brano in su: più lento è «regolare»
+  assert.equal(S.verdict({ ...base, notes: 62, rhythm: { bpm: 100, steady: 90, intervals: 30 }, follow: follow(63) }, { song: ode, bpm: 60 }), 'Pulito e regolare: 1 stonatura su 62 note.');
+  assert.equal(S.verdict({ ...base, notes: 62, rhythm: { bpm: 100, steady: 90, intervals: 30 }, follow: follow(95) }, { song: ode, bpm: 152 }), 'Pulito e a tempo: 1 stonatura su 62 note.');
+  assert.equal(S.verdict({ ...base, errors: 0, notes: 33, rhythm: { bpm: 54, steady: 100, intervals: 30 }, follow: follow(82) }, { song: songOf('studio-al'), bpm: 54 }), 'Pulito e regolare: 33 note, nessuna stonatura.');
+  // tempo fisso: conta il ritmo misurato rispetto al tempo del brano
+  assert.equal(S.verdict({ ...base, follow: undefined, notes: 62, rhythm: { bpm: 96, steady: 90, intervals: 30 } }, { song: ode, bpm: 96 }), 'Pulito e regolare: 1 stonatura su 62 note.');
+  assert.equal(S.verdict({ ...base, follow: undefined, notes: 62, rhythm: { bpm: 156, steady: 90, intervals: 30 } }, { song: ode, bpm: 160 }), 'Pulito e a tempo: 1 stonatura su 62 note.');
 });
 
 test('record con Segue te: vale il tempo raggiunto, solo con precisione ≥95% e tempo misurato', () => {

@@ -10,10 +10,13 @@
  *  - layoutFromKey(code, key): il tasto a destra della L dice la disposizione (ò → 'it', ; → 'us').
  *  - Scelta ricordata in localStorage `dieciDita.tastiera.v1` ({ v: 1, size, std }), comune a Suona e Scorciatoie;
  *    save(..., { prova: true }) non scrive mai.
- * 75% = forma della NuPhy Air75 V3 ANSI (84 tasti): fila Esc F1-F12 con tre tasti a destra, colonna destra Pag ↑ / Pag ↓ /
- * Home / Fine, Maiusc destro 1,75 con ↑, in basso Alt Fn Ctrl da 1 unità e ← ↓ →. Fonte: guida rapida ufficiale NuPhy
- * (Air75_V3_Quick_Guide_FAQ.pdf, pagina «Backlight Settings»). I tre tasti a destra di F12 (Stamp, Ins, Canc) non sono
- * nella guida: disposizione tipica di un 75%.
+ * 75% = forma della NuPhy Air75 V3 ANSI (83 tasti e una manopola): fila Esc F1-F12, Stamp, Canc e la manopola del volume,
+ * colonna destra Pag ↑ / Pag ↓ / Home / Fine, Maiusc destro 1,75 con ↑, in basso Alt Fn Ctrl da 1 unità e ← ↓ →. Fonte:
+ * guida rapida ufficiale NuPhy (Air75_V3_Quick_Guide_FAQ.pdf, pagina «Backlight Settings»); la fila in alto a destra di F12
+ * (Stamp, Canc, manopola) l'ha confermata Raul sulla sua tastiera il 2026-12-18. Niente Ins: lo diamo come Fn + Canc,
+ * come la seconda scritta sul Canc delle NuPhy (da confermare sulla tastiera vera).
+ * geo.knob = { x, y, w, h, label } se il formato ha una manopola (solo 75%), altrimenti null: non è un tasto, nessun dito
+ * la usa e non suona; i disegni la mostrano accanto ai tasti.
  */
 (function (root) {
   'use strict';
@@ -113,7 +116,7 @@
       arrowsCompact();
     } else if (size === '75') {
       fRow(TIGHT, -1);
-      out.push(['PrintScreen', 13, -1, 'rp'], ['Insert', 14, -1, 'rp'], ['Delete', 15, -1, 'rp']);
+      out.push(['PrintScreen', 13, -1, 'rp'], ['Delete', 14, -1, 'rp']);   // a x = 15 la manopola (KNOBS)
       out.push(['PageUp', 15, 0, 'rp'], ['PageDown', 15, 1, 'rp'], ['Home', 15, 2, 'rp'], ['End', 15, 3, 'rp']);
       arrowsCompact();
     } else if (size === '96') {
@@ -133,6 +136,10 @@
     60: { width: 15, yMain: 0 }, 65: { width: 16, yMain: 0 }, 75: { width: 16, yMain: 1 },
     tkl: { width: 18.25, yMain: 1.25 }, 96: { width: 19, yMain: 1 }, 100: { width: 22.5, yMain: 1.25 },
   };
+
+  /** Manopole (non tasti): [x, y relativa alla fila dei numeri]. */
+  const KNOBS = { 75: [15, -1] };
+  const KNOB_LABEL = 'Manopola del volume';
 
   const cache = new Map();
   /** Tasti del formato con i caratteri del layout. Stessi argomenti → stesso oggetto (identità dei tasti stabile). */
@@ -186,8 +193,10 @@
     if (minY < 0) throw new Error('formato ' + size + ': fila sopra il bordo');
     const height = Math.max(...keys.map((k) => k.y + k.h));
     const at = new Map(keys.map((k) => [k.code, k]));
+    const kn = KNOBS[size];
+    const knob = kn ? { x: kn[0], y: yMain + kn[1], w: 1, h: 1, label: KNOB_LABEL } : null;
     const geo = {
-      size, std, layoutId: layout.id, platform, width, height, yMain, keys,
+      size, std, layoutId: layout.id, platform, width, height, yMain, keys, knob,
       has: (code) => at.has(code),
       at: (code) => at.get(code) || null,
       /** Elemento del tasto del layout (oggetto di LAYOUTS), se è sulla tastiera. */
@@ -208,8 +217,10 @@
     let via = FN_DIGITS[code] || null;
     if (!via && geo.has('ArrowLeft') && FN_ARROWS[code]) via = FN_ARROWS[code];
     if (!via && FN_LETTERS[code]) via = FN_LETTERS[code];
-    // Canc = Fn + Backspace su molte compatte; per Ins non c'è una variante comune: meglio non inventarla
+    // Canc = Fn + Backspace su molte compatte. Ins: Fn + Canc solo sulla 75% (NuPhy Air75 V3, scritta secondaria sul
+    // Canc, da confermare); sugli altri formati non c'è una variante comune: meglio non inventarla
     if (!via && code === 'Delete') via = 'Backspace';
+    if (!via && code === 'Insert' && geo.size === '75') via = 'Delete';
     return via && geo.has(via) ? { via } : null;
   }
   /** Nome del tasto per la riga di spiegazione: «Home», «F4», «←», «J». */

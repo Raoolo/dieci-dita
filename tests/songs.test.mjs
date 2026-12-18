@@ -50,7 +50,14 @@ const EXPECT = {
   'viale-di-neon': { first: [69, 72, 76, 74], tonic: 9 },
   'quattro-quarti': { first: [69, 72, 69, 76], tonic: 9 },
   'otto-bit': { first: [72, 76, 79, 72], tonic: 0 },
+  // canzoni di ripasso del percorso (melodie tradizionali)
+  'chiaro-di-luna': { first: [60, 60, 60, 62, 64, 62], tonic: 0 },
+  agnellino: { first: [64, 62, 60, 62, 64, 64, 64], tonic: 0 },
+  'ponte-di-londra': { first: [67, 69, 67, 65, 64, 65, 67], tonic: 0 },
+  'jingle-bells': { first: [64, 64, 64, 64, 64, 64, 64, 67, 60, 62, 64], tonic: 0 },
 };
+// Studi del percorso (js/suona/percorso.js): melodie originali, controllate in tests/percorso.test.mjs
+const STUDY = (s) => s.composer === 'Dieci Dita (originale)' && /^studio-/.test(s.id);
 // Brani aggiunti con il repertorio: livello e tempo di partenza vengono dalle misure (js/suona/metrics.js)
 const ADDED = ['santa-lucia', 'funiculi', 're-della-montagna', 'can-can', 'guglielmo-tell', 'viale-di-neon', 'quattro-quarti', 'otto-bit'];
 // Estratti in battere le cui frasi corrono una nell'altra come nell'originale (niente respiro di un quarto)
@@ -68,7 +75,7 @@ test('catalogo: id unici, niente Inno alla gioia breve, estratti e versioni comp
   assert.ok(SONGS.some((s) => s.style === 'pop' && /originale/.test(s.composer)));
   assert.ok(SONGS.some((s) => s.style === 'elettronica' && /originale/.test(s.composer)));
   assert.match(byId.minuetto.composer, /Petzold/, 'Minuetto in Sol: autore Petzold, non Bach');
-  assert.deepEqual(Object.keys(EXPECT).sort(), SONGS.map((s) => s.id).sort(), 'ogni brano ha inizio e fine verificati');
+  assert.deepEqual(Object.keys(EXPECT).sort(), SONGS.filter((s) => !STUDY(s)).map((s) => s.id).sort(), 'ogni brano ha inizio e fine verificati');
 });
 
 test('campi: tipi e intervalli', () => {
@@ -235,7 +242,7 @@ test('ritmi caratteristici', () => {
 });
 
 test('inizio e fine: melodie riconoscibili, chiusura sulla tonica', () => {
-  for (const s of SONGS) {
+  for (const s of SONGS.filter((x) => !STUDY(x))) {
     const e = EXPECT[s.id];
     const ns = notesOf(s).map((n) => n.midi);
     assert.deepEqual(ns.slice(0, e.first.length), e.first, `${s.id}: inizio`);
@@ -342,7 +349,10 @@ test('brani aggiunti: livello e tempo di partenza dalle misure, stili, autori di
     assert.ok(s.recommendedPct >= 25 && s.recommendedPct <= 100 && s.recommendedPct % 5 === 0, id);
   }
   // i brani esistenti non cambiano: la misura dei tasti resta entro un livello da quello scritto
-  for (const s of SONGS.filter((x) => !ADDED.includes(x.id))) {
+  // tappe nuove del percorso: livello 1-2 per scelta (le lettere arrivano una coppia alla volta, quindi la misura
+  // dei tasti, che conta tutte le lettere diverse, sovrastima); controllate in tests/percorso.test.mjs
+  const NEW_STAGES = (x) => STUDY(x) || ['chiaro-di-luna', 'agnellino', 'ponte-di-londra', 'jingle-bells'].includes(x.id);
+  for (const s of SONGS.filter((x) => !ADDED.includes(x.id) && !NEW_STAGES(x))) {
     assert.ok(Math.abs(M.metrics(s).suggestedLevel - s.level) <= 1, `${s.id}: livello ${s.level}, misura ${M.metrics(s).suggestedLevel}`);
     assert.equal(s.recommendedPct, undefined, `${s.id}: brano esistente non toccato`);
   }

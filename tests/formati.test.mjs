@@ -20,7 +20,7 @@ test('elenco dei formati e predefinito 75% ANSI', () => {
 });
 
 test('numero di tasti per formato (ANSI su PC; ISO ne ha uno in più)', () => {
-  const want = { 60: 61, 65: 68, 75: 84, tkl: 87, 96: 100, 100: 104 };
+  const want = { 60: 61, 65: 68, 75: 83, tkl: 87, 96: 100, 100: 104 };
   for (const size of SIZES) {
     assert.equal(F.geometry(size, 'ansi', 'us', 'pc').keys.length, want[size], `${size} ANSI`);
     assert.equal(F.geometry(size, 'iso', 'it', 'pc').keys.length, want[size] + 1, `${size} ISO`);
@@ -102,7 +102,10 @@ test('75%: la forma della NuPhy Air75 V3 (fila F, colonna a destra, frecce in ba
   const g = F.geometry('75', 'ansi', 'us', 'pc');
   assert.equal(g.width, 16); assert.equal(g.height, 6); assert.equal(g.yMain, 1);
   const row0 = g.keys.filter((k) => k.y === 0).sort((a, b) => a.x - b.x).map((k) => k.code);
-  assert.deepEqual(row0, ['Escape', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12', 'PrintScreen', 'Insert', 'Delete']);
+  assert.deepEqual(row0, ['Escape', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12', 'PrintScreen', 'Delete']);
+  assert.equal(g.has('Insert'), false, 'niente Ins: si fa con Fn + Canc');
+  assert.deepEqual(g.knob, { x: 15, y: 0, w: 1, h: 1, label: 'Manopola del volume' });
+  assert.ok(!g.keys.some((k) => k.x === 15 && k.y === 0), 'la manopola non si sovrappone a un tasto');
   const col = ['PageUp', 'PageDown', 'Home', 'End'];
   col.forEach((c, i) => { assert.equal(at(g, c).x, 15, c); assert.equal(at(g, c).y, 1 + i, c); });
   assert.equal(at(g, 'ShiftRight').w, 1.75);
@@ -158,6 +161,10 @@ test('tasti assenti: combinazione con Fn', () => {
   assert.equal(F.fnFor(g65, 'End'), null);
   assert.equal(F.fnFor(g75, 'Home'), null);
   assert.equal(F.fnFor(g75, 'F5'), null);
+  assert.deepEqual(F.fnFor(g75, 'Insert'), { via: 'Delete' });
+  assert.match(F.fnText(g75, 'Insert'), /non c'è il tasto Ins: di solito si fa con Fn \+ Canc/);
+  assert.equal(F.fnFor(g65, 'Insert'), null, 'Ins + Fn + Canc solo dove lo sappiamo (75%)');
+  for (const s of SIZES) if (s !== '75') assert.equal(F.geometry(s, 'ansi', 'it', 'pc').knob, null, `${s}: niente manopola`);
   for (const g of [g60, g65]) for (const c of ['F1', 'F5', 'Home', 'End', 'ArrowUp', 'Escape']) {
     const r = F.fnFor(g, c);
     if (r) assert.ok(g.has(r.via) && g.has('Fn'), `${g.size} ${c} → ${r.via}`);

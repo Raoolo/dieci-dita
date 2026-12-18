@@ -181,6 +181,20 @@ body[data-view="catalog"] .head, body[data-view="catalog"] .instrument { display
 .s-start { font-size: .84rem; color: var(--text); font-variant-numeric: tabular-nums; }
 .s-progress { font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; border-top: 1px solid var(--line); padding-top: .3rem; margin-top: .1rem; }
 .s-progress.done { color: var(--brass); }
+/* percorso: tappa, lettere nuove, stato (fatto / consigliato / da fare) */
+.s-stage { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .6rem; font-size: .84rem; color: var(--muted); }
+.s-n { font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.s-new kbd {
+  display: inline-block; min-width: 1.25rem; margin-left: .2rem; padding: 0 .25rem; border-radius: 4px; border: 1px solid var(--line);
+  border-bottom-width: 2px; font: 700 .82rem/1.3 var(--body); text-align: center; color: var(--text); background: var(--night);
+}
+.s-status { margin-left: auto; padding: .05rem .5rem; border-radius: 999px; font-weight: 600; font-size: .78rem; border: 1px solid var(--line); }
+.s-status[data-status="fatto"] { color: var(--brass); border-color: var(--brass-deep); }
+.s-status[data-status="fatto"]::before { content: "✓ "; }
+.s-status[data-status="consigliato"] { color: var(--night); background: var(--text); border-color: var(--text); }
+.song[data-path="consigliato"] { border-color: var(--text); }
+.cat-group[data-group="percorso"] .song-list { grid-template-columns: repeat(auto-fill, minmax(16.5rem, 1fr)); }
+.stage-tag { font-weight: 600; font-variant-numeric: tabular-nums; }
 .store { margin: .8rem 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; color: var(--muted); font-size: .85rem; }
 .store .warn, #store-note.warn { color: var(--err-soft); }
 .link-btn { background: none; border: 0; padding: .2rem 0; color: var(--brass); text-decoration: underline; text-underline-offset: 3px; font-size: .85rem; }
@@ -287,6 +301,14 @@ body[data-drag="on"] .score, .score:active { cursor: grabbing; }
 }
 .dense-mark::before { content: "»"; font-size: 1rem; line-height: .8; color: var(--ink); }
 .col.done .dense-mark { opacity: .55; }
+/* percorso: lettera nuova della tappa = anello nel colore del dito; la prima volta l'etichetta «nuova» sopra */
+.col.new-letter .ch { border-radius: .22em; box-shadow: 0 0 0 2px var(--fi, var(--ink)); background: var(--sheet-solid, var(--paper)); }
+.new-mark {
+  position: absolute; left: 50%; transform: translateX(-50%); top: -.6rem; z-index: 2; padding: .02rem .45rem .04rem; border-radius: 999px;
+  white-space: nowrap; pointer-events: none; font: 700 .74rem/1.2 var(--body); font-style: normal; letter-spacing: .02em;
+  color: var(--sheet-solid, var(--paper)); background: var(--fi, var(--ink));
+}
+.col.done .new-mark { opacity: .55; }
 .col.measure::before, .col.phrase-start::before {
   content: ""; position: absolute; left: calc(var(--step) * -.33); top: 0; height: var(--staff); width: 1px; background: #2a1b0533;
 }
@@ -451,6 +473,12 @@ body[data-drag="on"] .score, .score:active { cursor: grabbing; }
   font-size: clamp(.8rem, 1.7vw, 1.15rem); font-weight: 600; box-shadow: 0 3px 4px -1px #0009, 0 1px 0 #ffffff12 inset;
   transition: transform .12s var(--ease);
 }
+/* manopola del volume (75%): cilindro zigrinato visto dall'alto, con la tacca; non è un tasto */
+.knob { position: relative; display: grid; place-items: center; }
+.knob .dial { width: min(82%, calc(var(--key-h) * .82)); aspect-ratio: 1; border-radius: 50%; position: relative;
+  background: radial-gradient(circle, var(--cap-top) 0 58%, #0006 60%, transparent 63%), repeating-conic-gradient(#0000 0 6deg, #0008 6deg 12deg), var(--cap-top);
+  box-shadow: 0 3px 4px -1px #0009, 0 0 0 1px #0000008a; }
+.knob .dial::after { content: ''; position: absolute; left: calc(50% - 1.5px); top: 12%; width: 3px; height: 30%; border-radius: 2px; background: var(--cap-text); opacity: .75; }
 .key.dim .cap { background: #2e2734; color: #b3a6bb; font-size: clamp(.55rem, 1vw, .72rem); font-weight: 400; place-items: center; padding: 0; }
 .key.rest .cap { font-size: clamp(.7rem, 1.4vw, .95rem); place-items: start center; padding-top: .3em; }
 .keyboard .key.space .cap { font-size: clamp(.65rem, 1.1vw, .8rem); font-weight: 600; color: #1b141f; }
@@ -565,7 +593,7 @@ body[data-state="done"] .instrument { opacity: .45; }
   /* al telefono si suona toccando: tasti alti 38 px in ogni formato, anche se stretti; la fila F (che non scrive) non
      si disegna, così la tastiera resta alta come prima (--rows-phone lo prepara buildKeyboard) */
   .keyboard { --kh: 38px; --key-h: var(--kh); grid-template-rows: var(--rows-phone); }
-  .keyboard .key[data-block="fn"] { display: none; }
+  .keyboard .key[data-block="fn"], .keyboard .knob { display: none; }
   .kb-layout-label { display: none; }
   #btn-guide span { display: none; }
   .kb-layout { margin-left: auto; }

@@ -13,11 +13,16 @@ schede spiega dove appoggiare le dita. Scegli un brano e scrivi il testo che sco
 Spazio compreso, è una nota. Ogni lettera ha il colore del dito che la deve premere. Nello stesso riquadro, sotto lo
 spartito, due mani in 3D suonano la tastiera con te: guardi lo schermo, non le tue mani.
 
-- **Brani**: ventuno, in un catalogo con filtri per genere (classica, pop, elettronica, popolare italiana) e tre gruppi
-  («Per cominciare», «Melodie note», «Sfide»). Ogni scheda dice quali tasti servono (livello 1-7) e quanto è veloce il
-  brano in parole al minuto. Ci sono estratti e versioni complete (Inno alla gioia, Per Elisa, Fra Martino a canone,
-  Brilla brilla, il Minuetto in Sol di Petzold), canzoni napoletane, Grieg, Offenbach, Rossini e brani originali
-  pop ed elettronici. Ogni genere ha il suo palco grafico.
+- **Percorso**: in cima al catalogo 18 tappe in ordine. Si parte da «Passi di casa» (F J D K), poi undici studi brevi
+  aggiungono due lettere alla volta (prima in sequenze, poi in parole vere fatte solo delle lettere già imparate), con
+  una canzone di ripasso dopo ogni gruppo. Una tappa è fatta con un giro intero preciso e regolare; tutto resta aperto
+  e il gioco consiglia la tappa successiva.
+- **Brani**: oltre al percorso, un catalogo con filtri per genere (classica, pop, elettronica, popolare italiana).
+  Ogni scheda dice quali tasti servono (livello 1-7) e quanto è veloce il brano in parole al minuto. Ci sono estratti e
+  versioni complete (Inno alla gioia, Per Elisa, Fra Martino a canone, Brilla brilla, il Minuetto in Sol di Petzold),
+  canzoni napoletane, Grieg, Offenbach, Rossini e brani originali pop ed elettronici. Ogni genere ha il suo palco.
+- **Tastiera**: forma fisica a scelta (60%, 65%, 75% come la NuPhy Air75 V3, TKL, 96%, 100%; ANSI o ISO) e
+  disposizione italiana o US International, proposta dal gioco in base ai tasti che premi.
 - **Tempo**: con «Segue te» (predefinito) all'inizio conta solo prendere le lettere giuste. Il brano parte da un
   tempo consigliato, calcolato dalla densità delle note, e poi segue la tua velocità: se trovi la lettera prima del
   tempo scritto accelera, se ti fermi ti aspetta, gli errori non fanno mai accelerare. Con «Tempo fisso» scegli tu
@@ -26,7 +31,6 @@ spartito, due mani in 3D suonano la tastiera con te: guardi lo schermo, non le t
   in «Avanti di una nota» ti mostrano il gesto prima che tocchi a te. Inquadratura, stile (Sagoma, piene, lettere
   sopra le mani), opacità, tono della pelle, smalto, peli e corporatura si scelgono nel pannello «Mani». Senza WebGL,
   con il movimento ridotto o su un computer lento il gioco torna da solo alla tastiera piatta.
-- **Tastiera**: italiana o US International, si sceglie in alto. Su US gli accenti si scrivono con il tasto morto.
 - **Scorrimento a tempo** (interruttore): lo spartito scorre verso una linea al centro e un cerchio si stringe sulla
   nota fino al momento di premere; un segno tratteggiato porta dalla nota al tasto. Le lettere stanno a passo
   regolare, con la durata in una barretta sotto ciascuna; Spazio e respiri hanno un segno proprio. Se sei in ritardo,

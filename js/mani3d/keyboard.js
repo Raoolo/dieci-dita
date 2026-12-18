@@ -149,6 +149,23 @@ export class Keyboard {
       this.keys.set(key, entry);
       this.byCode.set(it.code, key);
     }
+    if (geo.knob) this._knob(geo.knob, x0, zOf);
+  }
+
+  /** Manopola del volume (75%): cilindro zigrinato con una tacca. Non è un tasto: niente dito, niente luce, niente nota. */
+  _knob(n, x0, zOf) {
+    const r = U * 0.4, hgt = CAP_H * 1.9;
+    const mat = new THREE.MeshStandardMaterial({ color: '#4a4152', roughness: 0.45, metalness: 0.35, flatShading: true });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, hgt, 24), mat);   // 24 facce piatte = zigrinatura
+    body.position.set(x0 + (n.x + n.w / 2) * U, hgt / 2, zOf(n.y) + (n.h - 1) * U / 2);
+    body.receiveShadow = true;
+    body.name = 'knob';
+    body.userData.label = n.label;
+    const groove = new THREE.Mesh(new THREE.BoxGeometry(0.0012, 0.0004, r * 0.75), new THREE.MeshStandardMaterial({ color: '#d9cfe0', roughness: 0.5 }));
+    groove.position.set(0, hgt / 2 + 0.0002, -r * 0.45);
+    body.add(groove);
+    this.group.add(body);
+    this.knob = body;
   }
 
   entry(key) { return this.keys.get(key) || null; }

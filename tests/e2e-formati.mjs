@@ -67,8 +67,17 @@ for (const [size, std] of ALL) {
     const out = keys.filter((k) => { const b = k.getBoundingClientRect(); return b.right > R.right + 1 || b.left < R.left - 1 || b.bottom > R.bottom + 1; }).length;
     const h = keys.map((k) => k.getBoundingClientRect().height).filter((x) => x > 0);
     return { fmt: kb.dataset.format, n: keys.length, right: R.right, bottom: sp.bottom, vw: innerWidth, vh: innerHeight, out, fw: f.width, fh: f.height,
-      iso: !!kb.querySelector('.key.iso-enter'), lt: !!kb.querySelector('[data-ch="<"]'), minH: Math.min(...h) };
+      iso: !!kb.querySelector('.key.iso-enter'), lt: !!kb.querySelector('[data-ch="<"]'), minH: Math.min(...h),
+      knobs: [...kb.querySelectorAll('.knob')].map((n) => { const b = n.getBoundingClientRect(), d = n.querySelector('.dial').getBoundingClientRect();
+        const del = kb.querySelector('[data-code="Delete"]'), db = del && del.getBoundingClientRect();
+        return { label: n.getAttribute('aria-label'), role: n.getAttribute('role'), inside: b.right <= R.right + 1 && b.top >= R.top - 1, round: Math.abs(d.width - d.height) < 1 && d.width > 15,
+          rightOfDel: !!db && b.left >= db.right - 1 && Math.abs(b.top - db.top) < 2 }; }) };
   });
+  if (geo.knob) {
+    const k = r.knobs[0] || {};
+    check(r.knobs.length === 1 && k.label === 'Manopola del volume' && k.role === 'img', `${size} ${std}: manopola del volume disegnata, con etichetta`);
+    check(k.inside && k.round && k.rightOfDel, `${size} ${std}: manopola tonda, a destra di Canc, dentro la tastiera ${JSON.stringify(k)}`);
+  } else check(!r.knobs.length, `${size} ${std}: nessuna manopola`);
   check(r.fmt === `${size}-${std}` && r.n === geo.keys.length, `${size} ${std}: ${r.n} tasti disegnati come nel formato`);
   check(r.right <= r.vw && r.bottom <= r.vh && !r.out, `${size} ${std}: tastiera tutta nello schermo (destra ${Math.round(r.right)}, Spazio a ${Math.round(r.bottom)})`);
   check(r.fh >= 20 && r.fw >= r.fh * 0.9, `${size} ${std}: tasto F leggibile (${Math.round(r.fw)}x${Math.round(r.fh)})`);
@@ -182,12 +191,15 @@ for (const [size, std] of [['60', 'ansi'], ['65', 'iso'], ['75', 'ansi'], ['tkl'
     // le dita di casa sopra i loro tasti (A S D F J K L ò)
     const home = { lp: 'a', lr: 's', lm: 'd', li: 'f', ri: 'j', rm: 'k', rr: 'l' };
     const off = Object.entries(home).map(([f, ch]) => h.homeTips[f].distanceTo(kb.topOf(kb.byId(ch))));
-    return { fmt: `${kb.format.size}-${kb.format.std}`, n: kb.all.length, kx: [Math.min(...xs), Math.max(...xs)], ky: [Math.min(...ys), Math.max(...ys)],
+    const knob = kb.knob ? P(kb.knob.getWorldPosition(kb.knob.position.clone().set(0, 0, 0))) : null;
+    return { knob, knobLabel: kb.knob && kb.knob.userData.label, fmt: `${kb.format.size}-${kb.format.std}`, n: kb.all.length, kx: [Math.min(...xs), Math.max(...xs)], ky: [Math.min(...ys), Math.max(...ys)],
       tx: [Math.min(...tips.map((t) => t[0])), Math.max(...tips.map((t) => t[0]))], off: Math.max(...off) };
   });
   const geo = FMT.geometry(size, std, 'it', 'pc');
   check(r && r.fmt === `${size}-${std}` && r.n === geo.keys.length, `${size} ${std}: tastiera 3D del formato (${r && r.n} tasti)`);
   check(r && r.kx[0] > -1 && r.kx[1] < 1 && r.ky[0] > -1 && r.ky[1] < 1, `${size} ${std}: tutti i tasti nell'inquadratura ${r && JSON.stringify([r.kx, r.ky].map((a) => a.map((x) => +x.toFixed(2))))}`);
+  if (geo.knob) check(r && r.knob && Math.abs(r.knob[0]) < 1 && Math.abs(r.knob[1]) < 1 && r.knobLabel === 'Manopola del volume', `${size} ${std}: manopola 3D nell'inquadratura`);
+  else check(r && !r.knob, `${size} ${std}: niente manopola 3D`);
   check(r && r.tx[0] > -0.95 && r.tx[1] < 0.95, `${size} ${std}: punte delle dita nell'inquadratura`);
   check(r && r.off < 0.012, `${size} ${std}: dita di casa sui loro tasti (scarto ${r && (r.off * 1000).toFixed(1)} mm)`);
   // il dito va sul tasto giusto: la prima nota (f) è segnata sul tasto F
@@ -206,8 +218,12 @@ for (const [size, std] of ALL) {
   const geo = FMT.geometry(size, std, 'it', 'pc');
   const r = await pg.evaluate(() => {
     const kb = document.getElementById('fake-kb'), R = kb.getBoundingClientRect();
-    return { n: kb.querySelectorAll('button.k').length, right: R.right, left: R.left, vw: innerWidth };
+    const kn = kb.querySelector('.knob');
+    return { n: kb.querySelectorAll('button.k').length, right: R.right, left: R.left, vw: innerWidth,
+      knob: kn ? { label: kn.getAttribute('aria-label'), x: +kn.style.getPropertyValue('--x'), tab: kn.tabIndex } : null };
   });
+  check(geo.knob ? r.knob && r.knob.label === 'Manopola del volume' && r.knob.x === geo.knob.x && r.knob.tab < 0 : !r.knob,
+    `${size} ${std}: manopola ${geo.knob ? 'disegnata, fuori dai tasti cliccabili' : 'assente'}`);
   check(r.n === geo.keys.length && r.left >= 0 && r.right <= r.vw, `${size} ${std}: ${r.n} tasti, tutta nello schermo (${Math.round(r.left)}–${Math.round(r.right)})`);
   check(!errors.length, `${size} ${std}: nessun errore ${errors.join(' | ')}`);
   await ctx.close();
